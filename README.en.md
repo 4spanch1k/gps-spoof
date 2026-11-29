@@ -8,13 +8,14 @@
 
 [Русский](README.md) · **English**
 
-<img src="docs/map.jpg" alt="Map page: clicking a point sets the iPhone location" width="820">
+<img src="docs/map.jpg" alt="App: place search, device list and a point on the map" width="820">
 
 </div>
 
 ## ✨ Features
 
 - 🗺️ Browser map: click or drag the marker
+- 🔎 Place search by address or name, map links (2GIS, Google, Yandex, Apple, OSM) and coordinates
 - 🏙️ Presets in `presets.json`
 - 🚶 GPX route playback at a chosen speed
 - 📱 Several devices at once, selectable on the map and on the command line
@@ -67,8 +68,10 @@ For iPhone, install the Apple Devices app (drivers) and run the tunnel in an adm
 
 ## 🖥️ App
 
-The same map with device list, connection help and a button that starts the iOS tunnel through the system
-password prompt:
+The same map with place search, device list, connection help and a button that starts the iOS tunnel through the
+system password prompt. Links and coordinates are parsed locally. An address search is sent to
+[Nominatim](https://nominatim.openstreetmap.org) (OpenStreetMap) with the approximate visible map area, only
+when you press the search button.
 
 ```bash
 .venv/bin/python app.py

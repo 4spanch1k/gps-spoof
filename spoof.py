@@ -48,6 +48,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import android
+import geo
 import tunnel
 
 try:
@@ -1143,6 +1144,8 @@ def make_handler(fleet: Fleet, loop: asyncio.AbstractEventLoop, port: int):
                 data = json.loads(self.rfile.read(length) or b"{}")
                 if self.path == "/api/tunnel":
                     return self._json(200, {"ok": True, "tunnel": start_tunnel()})
+                if self.path == "/api/search":
+                    return self._json(200, {"results": geo.search(data.get("q", ""), data.get("view"))})
                 devices = data.get("devices")
                 if devices is not None and not (isinstance(devices, list) and all(isinstance(d, str) for d in devices)):
                     return self._json(400, {"error": "devices должен быть списком UDID."})
@@ -1157,7 +1160,7 @@ def make_handler(fleet: Fleet, loop: asyncio.AbstractEventLoop, port: int):
                 return self._json(404, {"error": "not found"})
             except (KeyError, ValueError, TypeError, AttributeError):
                 return self._json(400, {"error": "Нужны числа lat и lon."})
-            except (UserError, tunnel.TunnelError) as e:
+            except (UserError, tunnel.TunnelError, geo.SearchError) as e:
                 return self._json(400, {"error": str(e)})
             except Exception as e:
                 return self._json(500, {"error": explain(e)})
