@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPS Spoof: ваш телефон в любой точке мира</title>
+<meta name="description" content="Меняйте геолокацию iPhone и Android кликом по карте с компьютера. Для тестирования приложений на своих устройствах.">
+<meta name="theme-color" content="#120f0e">
+<link rel="icon" href="img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="img/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;800&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<nav class="nav wrap">
+  <a class="logo" href="#top"><img src="img/logo.png" alt="" width="40" height="40">GPS Spoof</a>
+  <div class="nav-actions">
+    <a class="pill pill-glass" href="#demo">Демо</a>
+    <a class="pill pill-light" href="#download">Скачать <span class="arrow" aria-hidden="true">→</span></a>
+  </div>
+</nav>
+
+<main id="top">
+  <header class="banner">
+    <div class="banner-art" role="img" aria-label="Фигура в пустыне на фоне огромной планеты"></div>
+    <div class="banner-content">
+      <h1>GPS<br>Spoof</h1>
+      <div class="banner-side">
+        <p>Ваш телефон в любой точке мира.</p>
+        <a class="pill pill-orange" href="#demo">Попробовать <span class="arrow" aria-hidden="true">→</span></a>
+      </div>
+      <ul class="specs">
+        <li><b><i>#</i>01</b>iPhone и iPad</li>
+        <li><b><i>#</i>02</b>Android · бета</li>
+        <li><b><i>#</i>03</b>USB и Wi-Fi</li>
+        <li><b><i>#</i>04</b>Маршруты GPX</li>
+      </ul>
+    </div>
+  </header>
+
+  <section class="wrap" id="demo">
+    <div class="panel">
+    <h2>Кликните <em>по карте</em></h2>
+    <div class="demo-map" id="demo-map" role="application" aria-label="Демонстрационная карта: клик ставит метку"></div>
+    <div class="demo-bar">
+      <div class="chips" id="demo-chips"></div>
+      <p class="demo-coords" id="demo-coords" aria-live="polite">43.23895, 76.88971</p>
+    </div>
+    <p class="note">Это демо, ваш телефон оно не меняет.</p>
+    </div>
+  </section>
+
+  <section class="wrap cards">
+    <figure class="card">
+      <img src="img/art-point.svg" alt="" loading="lazy">
+      <span class="num">01</span>
+      <figcaption>Точка за один клик</figcaption>
+    </figure>
+    <figure class="card">
+      <img src="img/art-route.svg" alt="" loading="lazy">
+      <span class="num">02</span>
+      <figcaption>Движение по маршруту</figcaption>
+    </figure>
+    <figure class="card">
+      <img src="img/art-devices.svg" alt="" loading="lazy">
+      <span class="num">03</span>
+      <figcaption>Несколько телефонов сразу</figcaption>
+    </figure>
+  </section>
+</main>
+
+<footer class="footer" id="download">
+  <div class="wrap">
+    <h2>Выбрали точку.<br><em>Готово.</em></h2>
+    <div class="downloads" id="downloads">
+      <span class="pill pill-light" aria-disabled="true">Скоро для macOS и Windows <span class="arrow" aria-hidden="true">↓</span></span>
+    </div>
+    <p class="requirements">iPhone с iOS 17+ и Android 12+ (бета). Нужен компьютер: macOS или Windows (бета). Без джейлбрейка и root.</p>
+    <div class="footer-line">
+      <span>Для тестирования на своих устройствах. Соблюдайте правила сервисов и законы.</span>
+      <span>GPL-3.0 · карта © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></span>
+    </div>
+  </div>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="decrypt.js"></script>
+<script src="main.js"></script>
+<script src="ascii.js"></script>
+</body>
+</html>

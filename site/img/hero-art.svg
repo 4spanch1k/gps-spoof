@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b8451a"/><stop offset=".55" stop-color="#ff6d29"/><stop offset="1" stop-color="#ffb347"/>
+    </linearGradient>
+    <radialGradient id="planet" cx=".38" cy=".3" r=".75">
+      <stop offset="0" stop-color="#9fd8c4"/><stop offset=".45" stop-color="#e9c46a"/><stop offset="1" stop-color="#e2672a"/>
+    </radialGradient>
+    <linearGradient id="far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9551f"/><stop offset="1" stop-color="#7a2f17"/></linearGradient>
+    <linearGradient id="near" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a2414"/><stop offset="1" stop-color="#161316"/></linearGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#sky)"/>
+  <circle cx="930" cy="330" r="360" fill="url(#planet)" opacity=".92"/>
+  <g fill="none" stroke="#fff4e0" stroke-width="1.5" opacity=".28">
+    <ellipse cx="930" cy="330" rx="470" ry="118" transform="rotate(-14 930 330)"/>
+    <ellipse cx="930" cy="330" rx="560" ry="150" transform="rotate(-14 930 330)"/>
+  </g>
+  <path d="M0 640C230 560 420 610 640 650s420-90 960-60V900H0Z" fill="url(#far)"/>
+  <path d="M0 770c300-110 560 20 820 20s470-130 780-70V900H0Z" fill="url(#near)"/>
+  <!-- метка вместо путника: фигура-пин на гребне -->
+  <g transform="translate(930 505)">
+    <ellipse cy="238" rx="120" ry="16" fill="#161316" opacity=".45"/>
+    <path d="M0 232C-62 148-112 92-112 22a112 112 0 1 1 224 0C112 92 62 148 0 232Z" fill="#1c1013"/>
+    <circle cy="20" r="42" fill="#ffb347"/>
+  </g>
+</svg>

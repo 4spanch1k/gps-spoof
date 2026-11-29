@@ -1,6 +1,8 @@
 <div align="center">
 
-# 📍 gps-spoof
+<img src="assets/logo.png" alt="Логотип GPS Spoof" width="120">
+
+# gps-spoof
 
 **Set any location on iPhone, iPad and Android from macOS or Windows: from the terminal or by clicking a map.**
 

@@ -1,6 +1,8 @@
 <div align="center">
 
-# 📍 gps-spoof
+<img src="assets/logo.png" alt="Логотип GPS Spoof" width="120">
+
+# gps-spoof
 
 **Любая геолокация на iPhone, iPad и Android с Mac или Windows: из терминала или кликом по карте.**
 

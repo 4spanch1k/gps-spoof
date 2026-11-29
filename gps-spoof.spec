@@ -25,13 +25,15 @@ a = Analysis(
     hiddenimports=hiddenimports,
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, exclude_binaries=True, name=NAME, console=False)
+ICON = "assets/icon.icns" if sys.platform == "darwin" else "assets/icon.ico"
+exe = EXE(pyz, a.scripts, exclude_binaries=True, name=NAME, console=False, icon=ICON)
 coll = COLLECT(exe, a.binaries, a.datas, name=NAME)
 
 if sys.platform == "darwin":
     app = BUNDLE(
         coll,
         name=f"{NAME}.app",
+        icon=ICON,
         bundle_identifier="com.gps-spoof.app",
         version=VERSION,
         info_plist={
