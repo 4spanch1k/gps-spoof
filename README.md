@@ -4,7 +4,6 @@
 
 **Любая геолокация на вашем iPhone с MacBook: из терминала или кликом по карте.**
 
-[![tests](https://github.com/4spanch1k/gps-spoof/actions/workflows/ci.yml/badge.svg)](https://github.com/4spanch1k/gps-spoof/actions/workflows/ci.yml)
 ![python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![platform](https://img.shields.io/badge/macOS-iOS%2017%2B-000000?logo=apple&logoColor=white)
 ![license](https://img.shields.io/badge/license-GPL--3.0-blue)
