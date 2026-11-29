@@ -2,13 +2,14 @@
 
 # 📍 gps-spoof
 
-**Любая геолокация на ваших iPhone и iPad с MacBook: из терминала или кликом по карте.**
+**Любая геолокация на iPhone, iPad и Android с Mac или Windows: из терминала или кликом по карте.**
 
 ![python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
-![platform](https://img.shields.io/badge/macOS-iOS%2017%2B-000000?logo=apple&logoColor=white)
+![ios](https://img.shields.io/badge/iOS-17%2B-000000?logo=apple&logoColor=white)
+![android](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
 ![license](https://img.shields.io/badge/license-GPL--3.0-blue)
 
-[Быстрый старт](#-быстрый-старт) · [Команды](#-команды) · [Wi-Fi](#-работа-по-wi-fi) · [Решение проблем](#-если-что-то-не-так) · [English](README.en.md)
+[Быстрый старт](#-быстрый-старт) · [Android](#-android) · [Windows](#-windows) · [Команды](#-команды) · [Wi-Fi](#-работа-по-wi-fi) · [Решение проблем](#-если-что-то-не-так) · [English](README.en.md)
 
 <img src="docs/map.jpg" alt="Страница с картой: список устройств и точки на карте" width="820">
 
@@ -23,7 +24,8 @@
 | 🗺️ **Карта в браузере** | клик или перетаскивание маркера сразу меняет локацию |
 | 🏙️ **Быстрые точки** | Алматы, Астана, Москва, Стамбул, Дубай и ваши собственные |
 | 🚶 **Маршруты из GPX** | движение с заданной скоростью, можно по кругу |
-| 📱 **Несколько устройств** | iPhone и iPad одновременно: выбор на карте и в командах |
+| 📱 **Несколько устройств** | iPhone, iPad и Android одновременно: выбор на карте и в командах |
+| 🤖 **Android без приложения** | управление через `adb`, на телефон ничего не ставится |
 | 📶 **USB и Wi-Fi** | iPhone находится сам, кабель после настройки не нужен |
 | 🔁 **Автовосстановление** | связь оборвалась и вернулась: точка ставится заново |
 | 🩺 **Диагностика** | понятные подсказки: «Доверять», Developer Mode, туннель, сеть |
@@ -35,14 +37,18 @@
 ```mermaid
 flowchart LR
     A["spoof.py<br/>CLI и сервер карты"] --> B["tunneld<br/>туннель iOS 17+"]
+    A --> D["adb<br/>USB / Wi-Fi"] --> E["Android<br/>тестовый источник позиции"]
     W["Браузер<br/>127.0.0.1:8765"] --> A
     B -- "USB / Wi-Fi" --> C["iPhone<br/>служба разработчика"]
 ```
 
-Скрипт использует официальный механизм симуляции локации для разработчиков через
-[pymobiledevice3](https://github.com/doronz88/pymobiledevice3). Джейлбрейк не нужен.
+Используются штатные механизмы для разработчиков: на iOS — симуляция локации через
+[pymobiledevice3](https://github.com/doronz88/pymobiledevice3), на Android — команды `cmd location` через `adb`.
+Джейлбрейк и root не нужны.
 
 ## 🚀 Быстрый старт
+
+Ниже путь для **iPhone на Mac**. Отдельно: [Android](#-android) и [Windows](#-windows).
 
 ### 1. Установка
 
@@ -85,6 +91,45 @@ sudo .venv/bin/pymobiledevice3 remote tunneld --wifi
 
 Откроется `http://127.0.0.1:8765/`: кликните по карте.
 
+## 🤖 Android
+
+Нужен **Android 12 или новее**. Приложение на телефон не устанавливается.
+
+1. Установите на компьютер adb:
+   ```bash
+   brew install android-platform-tools
+   ```
+   В Windows: `winget install Google.PlatformTools`.
+2. На телефоне: **Настройки → О телефоне**, 7 раз нажмите «Номер сборки», затем в разделе **«Для разработчиков»** включите **«Отладку по USB»**.
+3. Подключите кабель и разрешите отладку этому компьютеру.
+4. Запустите `./spoof.py devices`, затем `./spoof.py serve`.
+
+**Без кабеля:** включите «Отладку по Wi-Fi», выберите «Подключить по коду» и выполните на компьютере
+`adb pair АДРЕС:ПОРТ`, а потом `adb connect АДРЕС:ПОРТ` (адреса показывает телефон).
+
+> **Особенности Android**
+> - Позиция помечается системой как фиктивная: приложения могут это видеть и не принимать её.
+> - **Ctrl+C**, `clear` или кнопка «Сбросить» убирают подмену. Если связь пропала или программу закрыли
+>   принудительно, тестовая точка остаётся на телефоне: выполните `./spoof.py clear` или перезагрузите телефон.
+> - Пока идёт подмена, у `adb` есть разрешение на фиктивную локацию; при сбросе оно возвращается по умолчанию.
+
+## 🪟 Windows
+
+Те же команды, но вместо `./spoof.py` пишите `python spoof.py`.
+
+```powershell
+python -m venv .venv
+```
+
+```powershell
+.venv\Scripts\pip install -r requirements.txt
+```
+
+- **iPhone и iPad:** установите приложение «Apple Devices» (или iTunes) ради драйверов. Туннель запускайте в
+  PowerShell **от имени администратора**: `.venv\Scripts\pymobiledevice3 remote tunneld --wifi`.
+- **Android:** только adb (и, возможно, USB-драйвер производителя телефона).
+- Скрипты `install-autostart.sh` работают только на macOS.
+
 ## 🧰 Команды
 
 | Команда | Что делает |
@@ -95,7 +140,7 @@ sudo .venv/bin/pymobiledevice3 remote tunneld --wifi
 | `./spoof.py clear` | вернуть реальную локацию |
 | `./spoof.py serve` | карта в браузере (`--port`, `--no-open`) |
 | `./spoof.py status` | диагностика: устройства, Developer Mode, туннель, сеть |
-| `./spoof.py devices` | список подключённых iPhone и iPad |
+| `./spoof.py devices` | список подключённых устройств |
 | `./spoof.py wifi-enable` | по кабелю включить подключение по Wi-Fi (`--off` — выключить) |
 
 Ко всем командам подходят `-d` / `--device`, `--all` (см. ниже) и `--debug` (полный traceback).
@@ -197,7 +242,9 @@ sudo ./uninstall-autostart.sh
 | Другие iPhone и iPad на iOS 17+ | ожидается работа, не проверялось |
 | Несколько устройств одновременно | проверено тестами с заглушками, на двух реальных устройствах — нет |
 | iOS ниже 17 (без туннеля) | код есть, не проверялось |
-| Windows, Linux, Android | не поддерживается |
+| Android 12+ через adb | проверено тестами с поддельным adb, на настоящем телефоне — нет |
+| Windows | не проверялось на настоящем компьютере |
+| Linux | не проверялось |
 
 Приложения могут определять город и по другим признакам (IP, Wi-Fi, сотовая сеть), поэтому
 подмена GPS не гарантирует одинакового результата везде.
@@ -212,6 +259,7 @@ sudo ./uninstall-autostart.sh
 
 ```text
 spoof.py                 CLI, подключение, сервер карты
+android.py               Android через adb
 map.html                 страница с картой (Leaflet + OpenStreetMap)
 presets.json             быстрые точки
 sample.gpx               пример маршрута

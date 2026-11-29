@@ -94,7 +94,7 @@ class Reconnect(unittest.IsolatedAsyncioTestCase):
         async def fake_in_tunnel():
             return bus["alive"]
 
-        sp.open, sp._device_in_tunnel = fake_open, fake_in_tunnel
+        sp.open, sp._reachable = fake_open, fake_in_tunnel
         with mock.patch.object(spoof, "persists_after_exit", lambda _: False), mock.patch("builtins.print"):
             await sp.open()
             keeper = asyncio.create_task(sp.keep_alive(interval=0.02))

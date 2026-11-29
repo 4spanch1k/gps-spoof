@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Подмена GPS на iPhone через pymobiledevice3.
+"""Подмена GPS на iPhone, iPad и Android с macOS и Windows.
+
+iOS — через pymobiledevice3, Android 12+ — через adb.
 
     spoof.py set <lat> <lon>        поставить локацию
     spoof.py preset <название>      быстрая точка из presets.json (--list: показать все)
@@ -18,15 +20,31 @@ Ctrl+C — вернуть реальную локацию и выйти.
 
 import os
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 VENV = HERE / ".venv"
+IS_WINDOWS = os.name == "nt"
+VENV_PYTHON = VENV / ("Scripts/python.exe" if IS_WINDOWS else "bin/python")
+
+# консоль Windows может не уметь некоторые символы: заменяем их, а не падаем
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(errors="replace")
 
 # Запуск без активации окружения: перезапускаемся в .venv, если он рядом.
-if __name__ == "__main__" and (VENV / "bin" / "python").exists() and Path(sys.prefix).resolve() != VENV.resolve():
-    os.execv(str(VENV / "bin" / "python"), [str(VENV / "bin" / "python"), *sys.argv])
+if __name__ == "__main__" and VENV_PYTHON.exists() and Path(sys.prefix).resolve() != VENV.resolve():
+    if not IS_WINDOWS:
+        os.execv(str(VENV_PYTHON), [str(VENV_PYTHON), *sys.argv])
+    # на Windows execv не заменяет процесс: запускаем дочерний и ждём, пока он сам уберёт подмену
+    child = subprocess.Popen([str(VENV_PYTHON), *sys.argv])
+    while True:
+        try:
+            sys.exit(child.wait())
+        except KeyboardInterrupt:
+            continue
 
 import argparse
 import asyncio
@@ -37,6 +55,9 @@ import threading
 import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, str(HERE))
+import android
 
 try:
     from defusedxml import ElementTree as DefusedET
@@ -54,14 +75,19 @@ try:
 except ImportError as e:
     sys.exit(
         f"Не найден pymobiledevice3 ({e}).\n"
-        f"Установите: python3 -m venv .venv && .venv/bin/pip install pymobiledevice3"
+        f"Установите: python -m venv .venv, затем pip из .venv: install -r requirements.txt"
     )
 
 PRESETS_FILE = HERE / "presets.json"
 MAP_FILE = HERE / "map.html"
-PMD3 = shlex.quote(str(Path(sys.executable).parent / "pymobiledevice3"))
+_PMD3_PATH = str(Path(sys.executable).parent / "pymobiledevice3")
+PMD3 = subprocess.list2cmdline([_PMD3_PATH]) if IS_WINDOWS else shlex.quote(_PMD3_PATH)
 TUNNELD_URL = "http://{}:{}".format(*TUNNELD_DEFAULT_ADDRESS)
-TUNNELD_CMD = f"sudo {PMD3} remote tunneld --wifi"
+TUNNELD_CMD = f"{PMD3} remote tunneld --wifi" if IS_WINDOWS else f"sudo {PMD3} remote tunneld --wifi"
+TUNNEL_WHERE = (
+    "ОТДЕЛЬНОЕ окно PowerShell «от имени администратора»" if IS_WINDOWS
+    else "ОТДЕЛЬНОЕ окно терминала (нужен пароль Mac)"
+)
 
 
 class UserError(Exception):
@@ -82,7 +108,7 @@ HINT_DEVMODE = (
     "и откройте настройки снова."
 )
 HINT_TUNNEL = (
-    "Для iOS 17+ нужен туннель. Откройте ОТДЕЛЬНОЕ окно терминала и запустите (нужен пароль Mac):\n"
+    f"Для iOS 17+ нужен туннель. Откройте {TUNNEL_WHERE} и запустите:\n"
     f"    {TUNNELD_CMD}\n"
     "Оставьте его работать и повторите команду здесь."
 )
@@ -108,7 +134,7 @@ HINT_MOUNT = (
 
 def explain(e: BaseException) -> str:
     """Перевести исключение pymobiledevice3 в понятное сообщение."""
-    if isinstance(e, UserError):
+    if isinstance(e, (UserError, android.AdbError)):
         return str(e)
     if isinstance(e, (pmd_exc.NoDeviceConnectedError, pmd_exc.ConnectionFailedToUsbmuxdError)):
         return (
@@ -197,10 +223,13 @@ async def no_device_error(udid: str | None = None) -> UserError:
     if found:
         return UserError(
             f"Ваш iPhone виден в сети ({', '.join(found)}), но подключиться не удалось: не запущен туннель.\n"
-            f"Запустите в отдельном окне терминала (нужен пароль Mac):\n    {TUNNELD_CMD}\n"
+            f"Откройте {TUNNEL_WHERE} и запустите:\n    {TUNNELD_CMD}\n"
             "Подождите 10–20 секунд и повторите команду."
         )
-    return UserError(f"Ваш iPhone не найден ни по кабелю, ни по сети{others_note(others)}.\n" + HINT_NETWORK)
+    return UserError(
+        f"Ваш iPhone не найден ни по кабелю, ни по сети{others_note(others)}.\n" + HINT_NETWORK
+        + "\nПодключаете Android? " + android.HINT_SETUP
+    )
 
 
 # ---------- подключение к iPhone ----------
@@ -208,6 +237,11 @@ async def no_device_error(udid: str | None = None) -> UserError:
 
 class Spoofer:
     """Держит соединение с iPhone и умеет ставить/сбрасывать локацию."""
+
+    refresh = 15.0  # как часто `set` повторяет точку, сек
+    tick = 3.0  # как часто serve проверяет связь, сек
+    heartbeat = 3  # раз в сколько проверок повторять точку
+    offline_hint = "iPhone не на связи: его нет в туннеле. Разблокируйте телефон и подождите."
 
     def __init__(self, udid: str | None = None):
         self.wanted_udid = udid
@@ -352,8 +386,8 @@ class Spoofer:
         for _ in range(2):
             try:
                 if not self.connected:
-                    if not await self._device_in_tunnel():
-                        raise UserError("iPhone не на связи: его нет в туннеле. Разблокируйте телефон и подождите.")
+                    if not await self._reachable():
+                        raise UserError(self.offline_hint)
                     await self.open()
                 if self.desired is not None:
                     await self._sim.set(*self.desired)
@@ -367,7 +401,7 @@ class Spoofer:
                 self.last_error = explain(e)
                 await self.close()
 
-    async def _device_in_tunnel(self) -> bool:
+    async def _reachable(self) -> bool:
         if not await asyncio.to_thread(tunneld_running):
             return False
         try:
@@ -376,30 +410,31 @@ class Spoofer:
             return False
         return any(t and (not self.wanted_udid or u == self.wanted_udid) for u, t in tunnels.items())
 
-    async def keep_alive(self, interval: float = 3.0) -> None:
-        """Следить за связью: заметить обрыв, дождаться возвращения iPhone и поставить точку заново."""
+    async def keep_alive(self, interval: float | None = None) -> None:
+        """Следить за связью: заметить обрыв, дождаться возвращения устройства и поставить точку заново."""
         if persists_after_exit(self):
             return  # iOS < 17: подмена живёт без соединения
         beat = 0
         while True:
-            await asyncio.sleep(interval)
+            await asyncio.sleep(self.tick if interval is None else interval)
             try:
                 async with self._lock:
                     if self.connected:
-                        if not await self._device_in_tunnel():
-                            print("\nСвязь с iPhone потеряна (туннель оборвался). Жду, пока он вернётся…")
+                        if not await self._reachable():
+                            print(f"\n{self.label}: связь потеряна. Жду возвращения…")
                             await self.close()
                             continue
                         beat += 1
-                        if self.desired is not None and beat % 3 == 0:
+                        if self.desired is not None and beat % self.heartbeat == 0:
                             was = self.current
                             await self._sync()  # повтор той же точки = проверка, что соединение живо
                             if was is not None and self.current is None:
-                                print("\nСвязь с iPhone потеряна. Жду, пока он вернётся…")
-                    elif await self._device_in_tunnel():
+                                print(f"\n{self.label}: связь потеряна. Жду возвращения…")
+                    elif await self._reachable():
                         await self._sync()
                         if self.connected and self.desired is not None and self.current is not None:
-                            print(f"\niPhone снова на связи, точка {self.desired[0]:.6f}, {self.desired[1]:.6f} поставлена.")
+                            print(f"\n{self.label}: снова на связи, точка "
+                                  f"{self.desired[0]:.6f}, {self.desired[1]:.6f} поставлена.")
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -412,6 +447,43 @@ class Spoofer:
     async def clear(self) -> None:
         await self._sim.clear()
         self.current = None
+
+
+class AndroidSpoofer(Spoofer):
+    """Android-устройство через adb. Поведение то же: set/clear и восстановление связи."""
+
+    refresh = 1.0  # приложениям нужны свежие отметки времени, поэтому точку повторяем часто
+    tick = 2.0
+    heartbeat = 1
+    offline_hint = "Android не на связи: переподключите кабель или отладку по Wi-Fi."
+
+    def __init__(self, udid: str):
+        super().__init__(udid)
+        self.serial = udid.removeprefix(android.PREFIX)
+
+    async def _open(self, stack: contextlib.AsyncExitStack) -> None:
+        device = await android.find_device(self.serial)
+        if problem := android.state_error(device):
+            raise UserError(problem)
+        props = await android.properties(self.serial)
+        self.info = {
+            "name": props["name"], "udid": self.wanted_udid, "model": props["model"],
+            "os": f"Android {props['release']}", "via": device["via"],
+        }
+        if props["sdk"] < android.MIN_SDK:
+            raise UserError(f"{props['name']}: нужен Android 12 или новее, здесь Android {props['release']}.")
+        print(f"  {props['name']}, Android {props['release']}, соединение: {device['via']}")
+        self._sim = android.AndroidLocation(self.serial)
+
+    async def _reachable(self) -> bool:
+        with contextlib.suppress(android.AdbError):
+            device = await android.find_device(self.serial)
+            return android.state_error(device) is None
+        return False
+
+
+def make_spoofer(udid: str | None) -> Spoofer:
+    return AndroidSpoofer(udid) if udid and udid.startswith(android.PREFIX) else Spoofer(udid)
 
 
 async def hold(message: str) -> None:
@@ -440,7 +512,7 @@ def persists_after_exit(sp) -> bool:
 
 
 async def find_devices() -> dict[str, str]:
-    """Все доступные iPhone и iPad: {udid: "USB" | "Wi-Fi"}. Источники: туннель и usbmux."""
+    """Все доступные устройства: {udid: "USB" | "Wi-Fi"}. Источники: туннель, usbmux и adb."""
     found: dict[str, str] = {}
     with contextlib.suppress(Exception):
         if await asyncio.to_thread(tunneld_running):
@@ -451,12 +523,24 @@ async def find_devices() -> dict[str, str]:
         # USB первым: если устройство видно и по кабелю, и по сети, показываем кабель
         for d in sorted(await list_devices(), key=lambda d: d.connection_type != "USB"):
             found.setdefault(d.serial, "USB" if d.connection_type == "USB" else "Wi-Fi")
+    with contextlib.suppress(Exception):
+        for d in await android.list_devices():
+            found[android.PREFIX + d["serial"]] = d["via"]
     return found
 
 
 async def describe(udid: str, via: str) -> dict:
     """Имя, модель и версия iOS устройства. Диалог «Доверять» не вызывает."""
     info = {"udid": udid, "via": via, "name": None, "model": None, "ios": None}
+    if udid.startswith(android.PREFIX):
+        serial = udid.removeprefix(android.PREFIX)
+        with contextlib.suppress(Exception):
+            device = await android.find_device(serial)
+            info.update(model=device and device["model"], name=device and device["model"], os="Android")
+            if android.state_error(device) is None:
+                props = await android.properties(serial)
+                info.update(name=props["name"], model=props["model"], os=f"Android {props['release']}")
+        return info
     with contextlib.suppress(Exception):
         rsd = None
         if await asyncio.to_thread(tunneld_running) and (await get_tunneld_tunnels()).get(udid):
@@ -479,7 +563,8 @@ async def describe(udid: str, via: str) -> dict:
 
 
 def device_title(info: dict) -> str:
-    details = ", ".join(x for x in (info.get("model"), info.get("ios") and f"iOS {info['ios']}", info.get("via")) if x)
+    system = info.get("os") or (info.get("ios") and f"iOS {info['ios']}")
+    details = ", ".join(x for x in (info.get("model"), system, info.get("via")) if x)
     return f"{info.get('name') or 'без имени'} ({details}) {info['udid']}"
 
 
@@ -501,7 +586,7 @@ def pick_devices(devices: list[dict], wanted: list[str] | None, select_all: bool
         q = query.strip().casefold()
         names = [(d, (d.get("name") or "").casefold()) for d in devices]
         matches = (
-            [d for d in devices if d["udid"].casefold() == q]
+            [d for d in devices if d["udid"].casefold() in (q, android.PREFIX + q)]
             or [d for d, n in names if n == q]
             or [d for d, n in names if q and q in n]
         )
@@ -535,6 +620,10 @@ class Group:
 
     def __init__(self, members: list[Spoofer]):
         self.members = members
+
+    @property
+    def refresh(self) -> float:
+        return min((m.refresh for m in self.members), default=Spoofer.refresh)
 
     async def _each(self, action) -> None:
         results = await asyncio.gather(*(action(m) for m in self.members), return_exceptions=True)
@@ -593,7 +682,7 @@ class Fleet:
         return any(w == udid or (w and w in name) for w in self.wanted)
 
     async def add(self, info: dict) -> None:
-        sp = Spoofer(info["udid"])
+        sp = make_spoofer(info["udid"])
         sp.info = dict(info)
         sp.desired, self.pending = self.pending, None
         try:
@@ -776,15 +865,17 @@ async def cmd_set(sp: Spoofer, args) -> None:
     if persists_after_exit(sp):
         print("Готово. Сброс: spoof.py clear")
         return
-    print("Локация обновляется каждые 15 секунд. Ctrl+C — вернуть реальную.")
+    interval = sp.refresh
+    print(f"Локация обновляется каждые {interval:g} сек. Ctrl+C — вернуть реальную.")
     try:
         while True:
-            await asyncio.sleep(15)
+            await asyncio.sleep(interval)
             try:
                 await asyncio.wait_for(sp.set(args.lat, args.lon), timeout=15)
-                print("Локация обновлена.")
+                if interval >= 10:
+                    print("Локация обновлена.")
             except Exception as e:
-                print(f"Связь с iPhone потеряна: {explain(e)}. Переподключаюсь…")
+                print(f"Связь с устройством потеряна: {explain(e)}. Переподключаюсь…")
                 while True:
                     try:
                         await asyncio.wait_for(sp.reopen(), timeout=20)
@@ -911,12 +1002,46 @@ async def check_device(udid: str, usb: bool) -> tuple[bool, bool]:
     return ok, ios17
 
 
+async def check_android() -> bool | None:
+    """Проверить Android-устройства. None — их нет; иначе все ли готовы к работе."""
+    try:
+        droids = await android.list_devices()
+    except android.AdbError as e:
+        print(f"Android: {e}")
+        return None
+    if not droids:
+        return None
+    ok = True
+    for d in droids:
+        print(f"Android найден: {d['serial']} ({d['via']})")
+        problem = android.state_error(d)
+        if not problem:
+            props = await android.properties(d["serial"])
+            print(f"  Имя: {props['name']}, {props['model']}, Android {props['release']}")
+            if props["sdk"] < android.MIN_SDK:
+                problem = "Нужен Android 12 или новее."
+        if problem:
+            ok = False
+            print(f"  {problem}")
+        else:
+            print("  Отладка разрешена: ок")
+    return ok
+
+
 async def cmd_status(args) -> None:
     ok = True
+    droids = await check_android()
     try:
         devices = await list_devices()
     except Exception as e:
-        raise UserError(explain(e))
+        if droids is None:
+            raise UserError(explain(e))
+        print(f"iOS: {explain(e).splitlines()[0]}")
+        devices = []
+    # только Android: проверки туннеля и сети для iPhone не нужны
+    if droids is not None and not devices and not (tunneld_running() and any((await get_tunneld_tunnels()).values())):
+        print("Всё готово." if droids else "Есть проблемы, см. выше.")
+        return
     usb = {d.serial for d in devices if d.connection_type == "USB"}
     serials = list(dict.fromkeys(d.serial for d in sorted(devices, key=lambda d: d.connection_type != "USB")))
 
@@ -955,6 +1080,7 @@ async def cmd_status(args) -> None:
         if not usb:
             ok = False
             print(HINT_NETWORK)
+    ok = ok and droids is not False
     print("Всё готово." if ok else "Есть проблемы, см. выше.")
 
 
@@ -1075,7 +1201,7 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--debug", action="store_true", default=argparse.SUPPRESS,
                         help="показывать полный traceback при ошибках")
 
-    p = argparse.ArgumentParser(description="Подмена GPS на iPhone и iPad", parents=[common])
+    p = argparse.ArgumentParser(description="Подмена GPS на iPhone, iPad и Android", parents=[common])
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("set", parents=[common], help="поставить локацию")
@@ -1092,7 +1218,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--interval", type=float, default=1.0, help="период обновления, сек (по умолчанию 1)")
     s.add_argument("--loop", action="store_true", help="повторять маршрут по кругу")
 
-    sub.add_parser("devices", parents=[common], help="список подключённых iPhone и iPad")
+    sub.add_parser("devices", parents=[common], help="список подключённых устройств")
     sub.add_parser("clear", parents=[common], help="вернуть реальную локацию")
     sub.add_parser("status", parents=[common], help="проверить iPhone, Developer Mode, туннель и сеть")
 
@@ -1130,10 +1256,10 @@ async def run(args) -> None:
     handler = {"set": cmd_set, "preset": cmd_preset, "clear": cmd_clear, "route": cmd_route}[args.cmd]
     udids = await select_udids(args.device, args.all)
     if len(udids) == 1:
-        async with Spoofer(udids[0]) as sp:
+        async with make_spoofer(udids[0]) as sp:
             await handler(sp, args)
         return
-    group = Group([Spoofer(u) for u in udids])
+    group = Group([make_spoofer(u) for u in udids])
     try:
         await group.open()
         await handler(group, args)

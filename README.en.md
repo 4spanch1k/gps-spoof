@@ -2,7 +2,7 @@
 
 # 📍 gps-spoof
 
-**Set any location on your iPhones and iPads from a MacBook: from the terminal or by clicking a map.**
+**Set any location on iPhone, iPad and Android from macOS or Windows: from the terminal or by clicking a map.**
 
 [Русский](README.md) · **English**
 
@@ -15,7 +15,8 @@
 - 🗺️ Browser map: click or drag the marker
 - 🏙️ Presets in `presets.json`
 - 🚶 GPX route playback at a chosen speed
-- 📱 Several iPhones and iPads at once, selectable on the map and on the command line
+- 📱 Several devices at once, selectable on the map and on the command line
+- 🤖 Android 12+ over `adb`, no app on the phone
 - 📶 USB and Wi-Fi, automatic device discovery
 - 🔁 The last point is restored after the connection drops and comes back
 - ⚙️ Optional macOS background service for the iOS 17+ tunnel
@@ -46,6 +47,21 @@ sudo .venv/bin/pymobiledevice3 remote tunneld --wifi
 ```bash
 ./spoof.py serve
 ```
+
+## 🤖 Android
+
+Android 12 or newer. Install platform-tools (`brew install android-platform-tools`, or
+`winget install Google.PlatformTools`), enable **USB debugging** on the phone, connect it and allow the computer.
+Wireless debugging works too (`adb pair`, then `adb connect`).
+
+The position is flagged as mock, so apps can detect it. If the connection is lost or the program is killed,
+the test point stays on the phone: run `./spoof.py clear` or reboot.
+
+## 🪟 Windows
+
+Use `python spoof.py` instead of `./spoof.py`, and install dependencies with `.venv\Scripts\pip`.
+For iPhone, install the Apple Devices app (drivers) and run the tunnel in an administrator PowerShell:
+`.venv\Scripts\pymobiledevice3 remote tunneld --wifi`.
 
 ## 🧰 Commands
 
@@ -91,7 +107,8 @@ The service runs as root and executes the binary from the project folder, so ins
 
 Tested on iPhone 13, iOS 26.3.1, macOS 26 (USB and Wi-Fi). Other iOS 17+ devices are expected to work but are untested.
 Multi-device support is covered by tests with fakes, not yet by two real devices.
-The pre-iOS 17 code path is untested. Windows, Linux and Android are not supported.
+The pre-iOS 17 code path is untested.
+Android support is tested with a fake `adb` only, not on a real phone. Windows and Linux are untested.
 
 ## ⚖️ Responsible use
 

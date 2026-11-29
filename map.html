@@ -143,7 +143,7 @@ function checkbox(checked, disabled, onChange) {
 function renderList() {
   const all = last.devices;
   const picked = new Set(chosen().map((d) => d.udid));
-  const key = JSON.stringify([all.map((d) => [d.udid, d.name, d.ios, d.via, statusOf(d)]), [...picked]]);
+  const key = JSON.stringify([all.map((d) => [d.udid, d.name, d.os || d.ios, d.via, statusOf(d)]), [...picked]]);
   if (key === listKey) return;
   listKey = key;
   const list = $("devices");
@@ -161,7 +161,7 @@ function renderList() {
   for (const d of all) {
     const text = el("div");
     const [status, cls] = statusOf(d);
-    const meta = [d.model, d.ios && `iOS ${d.ios}`, d.via].filter(Boolean).join(" · ");
+    const meta = [d.model, d.os || (d.ios && `iOS ${d.ios}`), d.via].filter(Boolean).join(" · ");
     text.append(el("div", nameOf(d), "name"), el("div", meta, "meta"), el("div", status, `meta ${cls}`));
     const label = el("label");
     label.append(checkbox(picked.has(d.udid), all.length === 1, (on) => {
@@ -216,7 +216,7 @@ function renderState() {
   if (sel.length === 1) {
     const d = sel[0];
     if (d.location && d.applied) show(`Локация: ${fmt(d.location)}`, "ok");
-    else if (d.location) show(`Жду iPhone… точку ${fmt(d.location)} поставлю, когда он вернётся`, "warn");
+    else if (d.location) show(`Жду устройство… точку ${fmt(d.location)} поставлю, когда оно вернётся`, "warn");
     else if (!d.connected) show("Устройство не на связи", "warn");
     else show("Реальная локация", "ok");
     return;
