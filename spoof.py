@@ -7,7 +7,10 @@
     spoof.py clear                  вернуть реальную локацию
     spoof.py status                 проверить iPhone, Developer Mode, туннель и сеть
     spoof.py wifi-enable            по кабелю включить подключение по Wi-Fi (один раз)
+    spoof.py devices                список подключённых iPhone и iPad
     spoof.py serve                  локальная страница с картой (клик = поставить локацию)
+
+Несколько устройств: -d "имя" (можно повторять) или --all.
 
 На iOS 17+ локация держится, пока работает процесс (set/preset/route/serve).
 Ctrl+C — вернуть реальную локацию и выйти.
@@ -143,6 +146,10 @@ def tunneld_running() -> bool:
         return False
 
 
+def tunnel_via(tunnel: list[dict]) -> str:
+    return "USB" if "USB" in tunnel[0].get("interface", "") else "Wi-Fi"
+
+
 # ---------- поиск iPhone по сети (Bonjour) ----------
 
 
@@ -220,6 +227,10 @@ class Spoofer:
     async def __aexit__(self, *exc) -> None:
         await self.close()
 
+    @property
+    def label(self) -> str:
+        return self.info.get("name") or self.wanted_udid or "iPhone"
+
     async def open(self) -> None:
         stack = contextlib.AsyncExitStack()
         try:
@@ -254,14 +265,18 @@ class Spoofer:
         if rsd.lockdown is not None:
             with contextlib.suppress(Exception):
                 name = await rsd.lockdown.get_value(key="DeviceName")
+        via = tunnel_via(tunnels[udid])
+        self.info = {
+            "name": name, "udid": udid, "ios": rsd.product_version,
+            "model": getattr(rsd, "product_type", None), "via": via,
+        }
+        if rsd.lockdown is not None:
             try:
                 dev_mode_off = rsd.lockdown.has_developer_mode and not await rsd.lockdown.get_developer_mode_status()
             except Exception:
                 dev_mode_off = False  # не смогли спросить: пусть решает сам DVT-сервис
             if dev_mode_off:
                 raise pmd_exc.DeveloperModeIsNotEnabledError()
-        via = "USB" if "USB" in tunnels[udid][0].get("interface", "") else "Wi-Fi"
-        self.info = {"name": name, "udid": udid, "ios": rsd.product_version, "via": via}
         print(f"  {name}, iOS {rsd.product_version}, соединение: {via}")
         dvt = await stack.enter_async_context(DvtProvider(rsd))
         self._sim = await stack.enter_async_context(LocationSimulation(dvt))
@@ -287,7 +302,10 @@ class Spoofer:
         except Exception:
             name = "iPhone"
         via = "USB" if devices[0].connection_type == "USB" else "Wi-Fi"
-        self.info = {"name": name, "udid": lockdown.udid, "ios": version, "via": via}
+        self.info = {
+            "name": name, "udid": lockdown.udid, "ios": version,
+            "model": getattr(lockdown, "product_type", None), "via": via,
+        }
 
         if lockdown.has_developer_mode and not await lockdown.get_developer_mode_status():
             raise pmd_exc.DeveloperModeIsNotEnabledError()
@@ -412,8 +430,255 @@ async def hold_then_clear(sp: Spoofer, message: str) -> None:
         print("\nРеальная локация возвращена.")
 
 
-def persists_after_exit(sp: Spoofer) -> bool:
+def persists_after_exit(sp) -> bool:
+    if isinstance(sp, Group):
+        return all(persists_after_exit(m) for m in sp.members)
     return isinstance(sp._sim, DtSimulateLocation)
+
+
+# ---------- несколько устройств ----------
+
+
+async def find_devices() -> dict[str, str]:
+    """Все доступные iPhone и iPad: {udid: "USB" | "Wi-Fi"}. Источники: туннель и usbmux."""
+    found: dict[str, str] = {}
+    with contextlib.suppress(Exception):
+        if await asyncio.to_thread(tunneld_running):
+            for udid, tunnel in (await get_tunneld_tunnels()).items():
+                if tunnel:
+                    found[udid] = tunnel_via(tunnel)
+    with contextlib.suppress(Exception):
+        # USB первым: если устройство видно и по кабелю, и по сети, показываем кабель
+        for d in sorted(await list_devices(), key=lambda d: d.connection_type != "USB"):
+            found.setdefault(d.serial, "USB" if d.connection_type == "USB" else "Wi-Fi")
+    return found
+
+
+async def describe(udid: str, via: str) -> dict:
+    """Имя, модель и версия iOS устройства. Диалог «Доверять» не вызывает."""
+    info = {"udid": udid, "via": via, "name": None, "model": None, "ios": None}
+    with contextlib.suppress(Exception):
+        rsd = None
+        if await asyncio.to_thread(tunneld_running) and (await get_tunneld_tunnels()).get(udid):
+            rsd = await get_tunneld_device_by_udid(udid)
+        if rsd is not None:
+            try:
+                info.update(model=rsd.product_type, ios=rsd.product_version)
+                if rsd.lockdown is not None:
+                    info["name"] = await rsd.lockdown.get_value(key="DeviceName")
+            finally:
+                await rsd.close()
+        else:
+            lockdown = await create_using_usbmux(serial=udid, autopair=False)
+            try:
+                info.update(model=lockdown.product_type, ios=lockdown.product_version)
+                info["name"] = await lockdown.get_value(key="DeviceName")
+            finally:
+                await lockdown.close()
+    return info
+
+
+def device_title(info: dict) -> str:
+    details = ", ".join(x for x in (info.get("model"), info.get("ios") and f"iOS {info['ios']}", info.get("via")) if x)
+    return f"{info.get('name') or 'без имени'} ({details}) {info['udid']}"
+
+
+def pick_devices(devices: list[dict], wanted: list[str] | None, select_all: bool) -> list[dict]:
+    """Выбрать устройства по UDID или имени. Если их несколько и выбор не сделан — это ошибка:
+    локацию не меняем «наугад»."""
+    listing = "\n".join(f"  {device_title(d)}" for d in devices)
+    if select_all:
+        return devices
+    if not wanted:
+        if len(devices) <= 1:
+            return devices
+        raise UserError(
+            f"Подключено несколько устройств:\n{listing}\n"
+            'Выберите: -d "имя или UDID" (можно повторять) или --all — все сразу.'
+        )
+    chosen: list[dict] = []
+    for query in wanted:
+        q = query.strip().casefold()
+        names = [(d, (d.get("name") or "").casefold()) for d in devices]
+        matches = (
+            [d for d in devices if d["udid"].casefold() == q]
+            or [d for d, n in names if n == q]
+            or [d for d, n in names if q and q in n]
+        )
+        if not matches:
+            raise UserError(f"Устройство «{query}» не найдено. Доступны:\n{listing or '  (никого)'}")
+        if len(matches) > 1:
+            raise UserError(f"«{query}» подходит нескольким устройствам, укажите UDID:\n{listing}")
+        if matches[0] not in chosen:
+            chosen.append(matches[0])
+    return chosen
+
+
+async def select_udids(wanted: list[str] | None, select_all: bool) -> list[str | None]:
+    """UDID выбранных устройств. [None] — «единственное, какое найдётся» (с обычными подсказками)."""
+    found = await find_devices()
+    if not wanted and not select_all and len(found) <= 1:
+        return [next(iter(found), None)]
+    # прямые UDID не требуют опроса имён и работают, даже если устройство пока не видно
+    if wanted and not select_all and all(w in found for w in wanted):
+        return list(dict.fromkeys(wanted))
+    devices = await asyncio.gather(*(describe(u, via) for u, via in found.items()))
+    chosen = pick_devices(list(devices), wanted, select_all)
+    if not chosen:
+        raise await no_device_error()
+    return [d["udid"] for d in chosen]
+
+
+class Group:
+    """Несколько устройств с тем же интерфейсом, что у одного: команда уходит всем сразу.
+    Сбой одного не мешает остальным; ошибка поднимается, только если не вышло ни с кем."""
+
+    def __init__(self, members: list[Spoofer]):
+        self.members = members
+
+    async def _each(self, action) -> None:
+        results = await asyncio.gather(*(action(m) for m in self.members), return_exceptions=True)
+        failed = [(m, r) for m, r in zip(self.members, results) if isinstance(r, BaseException)]
+        for member, error in failed:
+            print(f"\n{member.label}: {explain(error).splitlines()[0]}")
+        if self.members and len(failed) == len(self.members):
+            raise failed[0][1]
+
+    async def open(self) -> None:
+        await self._each(lambda m: m.open())
+
+    async def set(self, lat: float, lon: float) -> None:
+        async def one(m: Spoofer) -> None:
+            if not m.connected:
+                await asyncio.wait_for(m.open(), timeout=10)
+            try:
+                await asyncio.wait_for(m.set(lat, lon), timeout=10)
+            except Exception:
+                await m.close()  # на следующем шаге переподключимся
+                raise
+
+        await self._each(one)
+
+    async def clear(self) -> None:
+        async def one(m: Spoofer) -> None:
+            if m.connected:
+                await m.clear()
+
+        await self._each(one)
+
+    async def reopen(self) -> None:
+        async def one(m: Spoofer) -> None:
+            if not m.connected:
+                await m.open()
+
+        await self._each(one)
+
+    async def close(self) -> None:
+        await asyncio.gather(*(m.close() for m in self.members))
+
+
+class Fleet:
+    """Устройства для карты: сам находит новые, следит за каждым и ставит точки выбранным."""
+
+    def __init__(self, wanted: list[str] | None = None):
+        self.wanted = [w.casefold() for w in wanted or []]
+        self.devices: dict[str, Spoofer] = {}
+        self.pending: tuple[float, float] | None = None  # точка, заданная до появления устройств
+        self._keepers: list[asyncio.Task] = []
+
+    def _allowed(self, info: dict) -> bool:
+        if not self.wanted:
+            return True
+        udid, name = info["udid"].casefold(), (info.get("name") or "").casefold()
+        return any(w == udid or (w and w in name) for w in self.wanted)
+
+    async def add(self, info: dict) -> None:
+        sp = Spoofer(info["udid"])
+        sp.info = dict(info)
+        sp.desired, self.pending = self.pending, None
+        try:
+            await sp.open()
+            if sp.desired is not None:
+                await sp.request(*sp.desired)
+        except Exception as e:
+            sp.last_error = explain(e)
+            print(f"\n{sp.label}: пока не на связи. {sp.last_error.splitlines()[0]}")
+        self.devices[info["udid"]] = sp
+        self._keepers.append(asyncio.create_task(sp.keep_alive()))
+
+    async def scan(self) -> None:
+        found = await find_devices()
+        for udid, via in found.items():
+            if udid in self.devices:
+                continue
+            info = await describe(udid, via)
+            if self._allowed(info):
+                await self.add(info)
+
+    async def watch(self, interval: float = 5.0) -> None:
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                await self.scan()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                pass
+
+    def targets(self, udids: list[str] | None) -> list[Spoofer]:
+        if udids is None:
+            if len(self.devices) > 1:
+                raise UserError("Выберите устройство: их несколько.")
+            return list(self.devices.values())
+        unknown = [u for u in udids if u not in self.devices]
+        if unknown:
+            raise UserError(f"Неизвестное устройство: {', '.join(unknown)}")
+        if not udids and self.devices:
+            raise UserError("Выберите хотя бы одно устройство.")
+        return [self.devices[u] for u in udids]
+
+    async def set(self, udids: list[str] | None, lat: float, lon: float) -> None:
+        targets = self.targets(udids)
+        if not targets:
+            self.pending = (lat, lon)
+            return
+        await asyncio.gather(*(sp.request(lat, lon) for sp in targets))
+
+    async def clear(self, udids: list[str] | None = None) -> None:
+        """Сброс без указания устройств касается всех: это всегда безопасно."""
+        if udids is None:
+            self.pending = None
+            targets = list(self.devices.values())
+        else:
+            targets = self.targets(udids)
+        await asyncio.gather(*(sp.request(None) for sp in targets))
+
+    def state(self) -> dict:
+        def one(udid: str, sp: Spoofer) -> dict:
+            want = sp.desired
+            return {
+                **sp.info,
+                "udid": udid,
+                "connected": sp.connected,
+                "location": {"lat": want[0], "lon": want[1]} if want else None,  # что нужно поставить
+                "applied": sp.current is not None,  # стоит ли она сейчас на устройстве
+                "error": sp.last_error,
+            }
+
+        pending = self.pending
+        return {
+            "devices": [one(u, sp) for u, sp in list(self.devices.items())],
+            "pending": {"lat": pending[0], "lon": pending[1]} if pending else None,
+        }
+
+    async def close(self) -> None:
+        for task in self._keepers:
+            task.cancel()
+        for sp in list(self.devices.values()):
+            with contextlib.suppress(Exception):
+                if sp.connected:
+                    await sp.clear()
+            await sp.close()
 
 
 # ---------- валидация и presets ----------
@@ -574,20 +839,42 @@ async def cmd_route(sp: Spoofer, args) -> None:
         print("\nОстановлено. Реальная локация возвращена.")
 
 
+async def cmd_devices(args) -> None:
+    found = await find_devices()
+    if not found:
+        raise await no_device_error()
+    for info in await asyncio.gather(*(describe(u, via) for u, via in found.items())):
+        print(f"  {device_title(info)}")
+
+
 async def cmd_wifi_enable(args) -> None:
-    """По кабелю включить «подключение по Wi-Fi» (EnableWifiConnections) на iPhone."""
-    devices = [
-        d for d in await list_devices()
-        if d.connection_type == "USB" and (not args.udid or d.serial == args.udid)
-    ]
-    if not devices:
+    """По кабелю включить «подключение по Wi-Fi» (EnableWifiConnections) на iPhone и iPad."""
+    cabled = [d.serial for d in await list_devices() if d.connection_type == "USB"]
+    if not cabled:
         raise UserError(
             "Для этой команды нужен кабель: подключите iPhone по USB, разблокируйте и нажмите «Доверять», "
             "потом повторите. После включения кабель можно отключить."
         )
-    print("Подключаюсь к iPhone по кабелю… (если появится окно «Доверять этому компьютеру?», нажмите «Доверять»)")
-    lockdown = await create_using_usbmux(serial=devices[0].serial, autopair=True, pair_timeout=60)
-    want = not args.off
+    if len(cabled) > 1 or args.device:
+        infos = await asyncio.gather(*(describe(u, "USB") for u in cabled))
+        cabled = [d["udid"] for d in pick_devices(list(infos), args.device, args.all)]
+    for udid in cabled:
+        await set_wifi_connections(udid, want=not args.off)
+    if args.off:
+        return
+    print(
+        "Дальше:\n"
+        f"  1. Запустите туннель с Wi-Fi (если ещё не запущен):\n       {TUNNELD_CMD}\n"
+        "  2. Устройство и Mac должны быть в одной Wi-Fi сети, экран разблокирован.\n"
+        "  3. Отключите кабель и проверьте: ./spoof.py status\n"
+        "Туннель по Wi-Fi поднимается за 10–30 секунд. При первом разе устройство может спросить подтверждение "
+        "сопряжения: нажмите «Разрешить»."
+    )
+
+
+async def set_wifi_connections(udid: str, want: bool) -> None:
+    print("Подключаюсь по кабелю… (если появится окно «Доверять этому компьютеру?», нажмите «Доверять»)")
+    lockdown = await create_using_usbmux(serial=udid, autopair=True, pair_timeout=60)
     try:
         name = await lockdown.get_value(key="DeviceName")
         if await lockdown.get_enable_wifi_connections() != want:
@@ -597,18 +884,31 @@ async def cmd_wifi_enable(args) -> None:
         await lockdown.close()
     if now != want:
         raise UserError("iPhone не принял настройку. Разблокируйте его и повторите команду.")
-    if not want:
-        print(f"{name}: подключение по Wi-Fi выключено.")
-        return
-    print(f"{name}: подключение по Wi-Fi включено.")
-    print(
-        "Дальше:\n"
-        f"  1. Запустите туннель с Wi-Fi (если ещё не запущен):\n       {TUNNELD_CMD}\n"
-        "  2. iPhone и Mac должны быть в одной Wi-Fi сети, iPhone разблокирован.\n"
-        "  3. Отключите кабель и проверьте: ./spoof.py status\n"
-        "Туннель по Wi-Fi поднимается за 10–30 секунд. При первом разе iPhone может спросить подтверждение "
-        "сопряжения: нажмите «Разрешить»."
-    )
+    print(f"{name}: подключение по Wi-Fi {'включено' if want else 'выключено'}.")
+
+
+async def check_device(udid: str, usb: bool) -> tuple[bool, bool]:
+    """Проверить одно устройство через usbmux. Возвращает (всё в порядке, iOS 17+)."""
+    ok, ios17 = True, True
+    print(f"Найдено через usbmux: {udid} ({'USB' if usb else 'Wi-Fi'})")
+    lockdown = await create_using_usbmux(serial=udid, autopair=True, pair_timeout=60)
+    try:
+        ios17 = int(lockdown.product_version.split(".")[0]) >= 17
+        print(f"  Имя: {await lockdown.get_value(key='DeviceName')}, {lockdown.product_type}, "
+              f"iOS {lockdown.product_version}")
+        print("  Доверие (Trust): ок")
+        if lockdown.has_developer_mode:
+            dm = await lockdown.get_developer_mode_status()
+            print(f"  Developer Mode: {'включён' if dm else 'ВЫКЛЮЧЕН'}")
+            if not dm:
+                ok = False
+                print(HINT_DEVMODE)
+        if usb:
+            wifi = await lockdown.get_enable_wifi_connections()
+            print(f"  Подключение по Wi-Fi: {'включено' if wifi else 'выключено (включить: ./spoof.py wifi-enable)'}")
+    finally:
+        await lockdown.close()
+    return ok, ios17
 
 
 async def cmd_status(args) -> None:
@@ -617,53 +917,41 @@ async def cmd_status(args) -> None:
         devices = await list_devices()
     except Exception as e:
         raise UserError(explain(e))
-    usb = [d for d in devices if d.connection_type == "USB"]
-    net = [d for d in devices if d.connection_type != "USB"]
+    usb = {d.serial for d in devices if d.connection_type == "USB"}
+    serials = list(dict.fromkeys(d.serial for d in sorted(devices, key=lambda d: d.connection_type != "USB")))
 
-    ios17 = True
-    if usb or net:
-        d = (usb or net)[0]
-        print(f"iPhone найден через usbmux: {d.serial} ({'USB' if usb else 'Wi-Fi'})")
-        lockdown = await create_using_usbmux(serial=d.serial, autopair=True, pair_timeout=60)
+    need_tunnel = not serials
+    for serial in serials:
         try:
-            ios17 = int(lockdown.product_version.split(".")[0]) >= 17
-            print(f"  Имя: {await lockdown.get_value(key='DeviceName')}, iOS {lockdown.product_version}")
-            print("  Доверие (Trust): ок")
-            if lockdown.has_developer_mode:
-                dm = await lockdown.get_developer_mode_status()
-                print(f"  Developer Mode: {'включён' if dm else 'ВЫКЛЮЧЕН'}")
-                if not dm:
-                    ok = False
-                    print(HINT_DEVMODE)
-            if usb:
-                wifi = await lockdown.get_enable_wifi_connections()
-                print(f"  Подключение по Wi-Fi: {'включено' if wifi else 'выключено (включить: ./spoof.py wifi-enable)'}")
-        finally:
-            await lockdown.close()
-    else:
+            device_ok, ios17 = await check_device(serial, serial in usb)
+        except Exception as e:
+            device_ok, ios17 = False, True
+            print(f"  {explain(e)}")
+        ok = ok and device_ok
+        need_tunnel = need_tunnel or ios17
+    if not serials:
         print("По usbmux (кабель) iPhone не найден, ищу по сети…")
 
-    if ios17:
+    if need_tunnel:
         if tunneld_running():
             tunnels = await get_tunneld_tunnels()
             print("  Туннель (tunneld): запущен")
             for udid, t in tunnels.items():
                 if t:
-                    via = "USB" if "USB" in t[0].get("interface", "") else "Wi-Fi"
-                    print(f"    iPhone {udid}: туннель по {via}")
+                    print(f"    {udid}: туннель по {tunnel_via(t)}")
             if not any(tunnels.values()):
                 print("    пока ни одного iPhone в туннеле (по Wi-Fi это занимает 10–30 секунд)")
-                ok = ok and bool(usb or net)
+                ok = ok and bool(serials)
         else:
             ok = False
             print("  Туннель (tunneld): НЕ запущен\n" + HINT_TUNNEL)
 
     print("Ищу iPhone в сети (Bonjour, ~4 сек)…")
-    found, others = await probe_network(args.udid)
+    found, others = await probe_network()
     if found:
-        print(f"  Ваш iPhone виден в сети: {', '.join(found)}{others_note(others)}")
+        print(f"  Ваши устройства в сети: {', '.join(found)}{others_note(others)}")
     else:
-        print(f"  Ваш iPhone в сети не виден{others_note(others)} (если работаете по кабелю, это нормально)")
+        print(f"  Ваших устройств в сети не видно{others_note(others)} (если работаете по кабелю, это нормально)")
         if not usb:
             ok = False
             print(HINT_NETWORK)
@@ -673,21 +961,11 @@ async def cmd_status(args) -> None:
 # ---------- карта ----------
 
 
-def make_handler(sp: Spoofer, loop: asyncio.AbstractEventLoop, port: int):
+def make_handler(fleet: Fleet, loop: asyncio.AbstractEventLoop, port: int):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     def run(coro):
         return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=30)
-
-    def state() -> dict:
-        want, cur = sp.desired, sp.current
-        return {
-            "device": sp.info,
-            "connected": sp.connected,
-            "location": {"lat": want[0], "lon": want[1]} if want else None,  # что нужно поставить
-            "applied": cur is not None,  # стоит ли она сейчас на iPhone
-            "error": sp.last_error,
-        }
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -717,7 +995,7 @@ def make_handler(sp: Spoofer, loop: asyncio.AbstractEventLoop, port: int):
                 except FileNotFoundError:
                     return self._json(500, {"error": "map.html не найден"})
             if self.path == "/api/state":
-                return self._json(200, {**state(), "presets": load_presets()})
+                return self._json(200, {**fleet.state(), "presets": load_presets()})
             self._json(404, {"error": "not found"})
 
         def do_POST(self):
@@ -732,16 +1010,19 @@ def make_handler(sp: Spoofer, loop: asyncio.AbstractEventLoop, port: int):
             try:
                 length = int(self.headers.get("Content-Length", 0))
                 data = json.loads(self.rfile.read(length) or b"{}")
+                devices = data.get("devices")
+                if devices is not None and not (isinstance(devices, list) and all(isinstance(d, str) for d in devices)):
+                    return self._json(400, {"error": "devices должен быть списком UDID."})
                 if self.path == "/api/set":
                     lat, lon = float(data["lat"]), float(data["lon"])
                     check_coords(lat, lon)
-                    run(sp.request(lat, lon))
-                    return self._json(200, {"ok": True, **state()})
+                    run(fleet.set(devices, lat, lon))
+                    return self._json(200, {"ok": True, **fleet.state()})
                 if self.path == "/api/clear":
-                    run(sp.request(None))
-                    return self._json(200, {"ok": True, **state()})
+                    run(fleet.clear(devices))
+                    return self._json(200, {"ok": True, **fleet.state()})
                 return self._json(404, {"error": "not found"})
-            except (KeyError, ValueError, TypeError):
+            except (KeyError, ValueError, TypeError, AttributeError):
                 return self._json(400, {"error": "Нужны числа lat и lon."})
             except UserError as e:
                 return self._json(400, {"error": str(e)})
@@ -751,28 +1032,35 @@ def make_handler(sp: Spoofer, loop: asyncio.AbstractEventLoop, port: int):
     return Handler
 
 
-async def cmd_serve(sp: Spoofer, args) -> None:
+async def cmd_serve(args) -> None:
     if not MAP_FILE.exists():
         raise UserError(f"Нет файла {MAP_FILE.name}.")
     loop = asyncio.get_running_loop()
+    fleet = Fleet(args.device)
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(sp, loop, args.port))
+        httpd = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(fleet, loop, args.port))
     except OSError as e:
         raise UserError(f"Порт {args.port} занят ({e}). Укажите другой: serve --port 8766")
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{args.port}/"
-    if not args.no_open:
-        webbrowser.open(url)
-    keeper = asyncio.create_task(sp.keep_alive())
+    watcher = None
     try:
-        await hold_then_clear(
-            sp,
-            f"Карта: {url}\nКлик по карте ставит локацию. При обрыве связи точка восстановится сама. "
-            "Ctrl+C — вернуть реальную и выйти.",
+        await fleet.scan()
+        if not fleet.devices:
+            print("Устройств пока нет. Карта запущена и подключит их, как только они появятся.")
+        watcher = asyncio.create_task(fleet.watch())
+        if not args.no_open:
+            webbrowser.open(url)
+        await hold(
+            f"Карта: {url}\nКлик по карте ставит локацию выбранным устройствам. При обрыве связи точка "
+            "восстановится сама. Ctrl+C — вернуть реальную и выйти."
         )
     finally:
-        keeper.cancel()
+        if watcher is not None:
+            watcher.cancel()
         httpd.shutdown()
+        await fleet.close()
+        print("\nРеальная локация возвращена.")
 
 
 # ---------- main ----------
@@ -780,10 +1068,14 @@ async def cmd_serve(sp: Spoofer, args) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--udid", help="UDID iPhone, если подключено несколько устройств")
-    common.add_argument("--debug", action="store_true", help="показывать полный traceback при ошибках")
+    # SUPPRESS: параметры работают и до, и после команды; значения по умолчанию задаёт parse_args
+    common.add_argument("-d", "--device", "--udid", action="append", dest="device", metavar="ИМЯ|UDID",
+                        default=argparse.SUPPRESS, help="какое устройство (можно повторять)")
+    common.add_argument("--all", action="store_true", default=argparse.SUPPRESS, help="все устройства сразу")
+    common.add_argument("--debug", action="store_true", default=argparse.SUPPRESS,
+                        help="показывать полный traceback при ошибках")
 
-    p = argparse.ArgumentParser(description="Подмена GPS на iPhone", parents=[common])
+    p = argparse.ArgumentParser(description="Подмена GPS на iPhone и iPad", parents=[common])
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("set", parents=[common], help="поставить локацию")
@@ -800,6 +1092,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--interval", type=float, default=1.0, help="период обновления, сек (по умолчанию 1)")
     s.add_argument("--loop", action="store_true", help="повторять маршрут по кругу")
 
+    sub.add_parser("devices", parents=[common], help="список подключённых iPhone и iPad")
     sub.add_parser("clear", parents=[common], help="вернуть реальную локацию")
     sub.add_parser("status", parents=[common], help="проверить iPhone, Developer Mode, туннель и сеть")
 
@@ -817,6 +1110,8 @@ async def run(args) -> None:
         return await cmd_status(args)
     if args.cmd == "wifi-enable":
         return await cmd_wifi_enable(args)
+    if args.cmd == "devices":
+        return await cmd_devices(args)
     if args.cmd == "preset":
         if args.list or not args.name:
             for key, p in load_presets().items():
@@ -830,32 +1125,29 @@ async def run(args) -> None:
         check_coords(args.lat, args.lon)
 
     if args.cmd == "serve":
-        # Карта запускается, даже если iPhone сейчас не на связи: точка поставится, когда он вернётся.
-        sp = Spoofer(args.udid)
-        try:
-            await sp.open()
-        except Exception as e:
-            if isinstance(e, (KeyboardInterrupt, asyncio.CancelledError)):
-                raise
-            sp.last_error = explain(e)
-            print(f"iPhone пока не на связи: {sp.last_error.splitlines()[0]}\n"
-                  "Карта всё равно запущена и подключится к нему, как только он появится в туннеле.")
-        try:
-            await cmd_serve(sp, args)
-        finally:
-            await sp.close()
-        return
+        return await cmd_serve(args)
 
-    async with Spoofer(args.udid) as sp:
-        handler = {
-            "set": cmd_set, "preset": cmd_preset, "clear": cmd_clear,
-            "route": cmd_route, "serve": cmd_serve,
-        }[args.cmd]
-        await handler(sp, args)
+    handler = {"set": cmd_set, "preset": cmd_preset, "clear": cmd_clear, "route": cmd_route}[args.cmd]
+    udids = await select_udids(args.device, args.all)
+    if len(udids) == 1:
+        async with Spoofer(udids[0]) as sp:
+            await handler(sp, args)
+        return
+    group = Group([Spoofer(u) for u in udids])
+    try:
+        await group.open()
+        await handler(group, args)
+    finally:
+        await group.close()
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    defaults = argparse.Namespace(device=None, all=False, debug=False)
+    return build_parser().parse_args(argv, defaults)
 
 
 def main() -> int:
-    args = build_parser().parse_args()
+    args = parse_args()
     try:
         asyncio.run(run(args))
     except KeyboardInterrupt:

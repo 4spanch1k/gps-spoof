@@ -2,7 +2,7 @@
 
 # 📍 gps-spoof
 
-**Set any location on your iPhone from a MacBook: from the terminal or by clicking a map.**
+**Set any location on your iPhones and iPads from a MacBook: from the terminal or by clicking a map.**
 
 [Русский](README.md) · **English**
 
@@ -15,6 +15,7 @@
 - 🗺️ Browser map: click or drag the marker
 - 🏙️ Presets in `presets.json`
 - 🚶 GPX route playback at a chosen speed
+- 📱 Several iPhones and iPads at once, selectable on the map and on the command line
 - 📶 USB and Wi-Fi, automatic device discovery
 - 🔁 The last point is restored after the connection drops and comes back
 - ⚙️ Optional macOS background service for the iOS 17+ tunnel
@@ -56,9 +57,23 @@ sudo .venv/bin/pymobiledevice3 remote tunneld --wifi
 | `./spoof.py clear` | restore the real location |
 | `./spoof.py serve` | browser map |
 | `./spoof.py status` | diagnostics |
+| `./spoof.py devices` | list connected devices |
 | `./spoof.py wifi-enable` | enable Wi-Fi connections (once, over USB) |
 
 On iOS 17+ the location is held while the process runs. **Ctrl+C** restores the real one.
+
+## 📱 Several devices
+
+```bash
+./spoof.py preset дубай -d "iPad"
+```
+
+```bash
+./spoof.py set 43.2389 76.8897 --all
+```
+
+`-d` takes a name, part of a name or a UDID and can be repeated. With several devices and no selection,
+nothing is changed and the list is shown. On the map, tick the devices that should receive the point.
 
 ## ⚙️ Tunnel autostart
 
@@ -75,6 +90,7 @@ The service runs as root and executes the binary from the project folder, so ins
 ## 🔬 Compatibility
 
 Tested on iPhone 13, iOS 26.3.1, macOS 26 (USB and Wi-Fi). Other iOS 17+ devices are expected to work but are untested.
+Multi-device support is covered by tests with fakes, not yet by two real devices.
 The pre-iOS 17 code path is untested. Windows, Linux and Android are not supported.
 
 ## ⚖️ Responsible use

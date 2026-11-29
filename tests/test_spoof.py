@@ -121,24 +121,145 @@ class Reconnect(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(sp.desired)
 
 
+def device(udid, name, model="iPhone14,5"):
+    return {"udid": udid, "name": name, "model": model, "ios": "26.0", "via": "USB"}
+
+
+IPHONE = device("AAAA-1", "iPhone Анны")
+IPAD = device("BBBB-2", "iPad Бориса", "iPad13,1")
+
+
+class DeviceSelection(unittest.TestCase):
+    def test_single_device_needs_no_choice(self):
+        self.assertEqual(spoof.pick_devices([IPHONE], None, False), [IPHONE])
+
+    def test_several_devices_require_choice(self):
+        with self.assertRaises(spoof.UserError):
+            spoof.pick_devices([IPHONE, IPAD], None, False)
+
+    def test_all(self):
+        self.assertEqual(spoof.pick_devices([IPHONE, IPAD], None, True), [IPHONE, IPAD])
+
+    def test_by_udid_name_and_part_of_name(self):
+        for query in ("bbbb-2", "ipad бориса", "Бориса"):
+            self.assertEqual(spoof.pick_devices([IPHONE, IPAD], [query], False), [IPAD])
+
+    def test_repeated_choice_is_not_duplicated(self):
+        self.assertEqual(spoof.pick_devices([IPHONE, IPAD], ["Анны", "AAAA-1"], False), [IPHONE])
+
+    def test_unknown_and_ambiguous(self):
+        for query in ("Виктора", "iP"):
+            with self.assertRaises(spoof.UserError):
+                spoof.pick_devices([IPHONE, IPAD], [query], False)
+
+    def test_common_options_work_on_both_sides_of_command(self):
+        self.assertEqual(spoof.parse_args(["-d", "A", "set", "1", "2"]).device, ["A"])
+        self.assertEqual(spoof.parse_args(["set", "1", "2", "-d", "A", "-d", "B"]).device, ["A", "B"])
+        self.assertTrue(spoof.parse_args(["clear", "--all"]).all)
+        self.assertEqual(spoof.parse_args(["--udid", "X", "serve"]).device, ["X"])
+        self.assertIsNone(spoof.parse_args(["clear"]).device)
+
+
+class Member:
+    """Устройство-заглушка для Group."""
+
+    def __init__(self, name, broken=False):
+        self.label, self.broken, self.connected, self.point = name, broken, False, None
+
+    async def open(self):
+        if self.broken:
+            raise ConnectionResetError("нет связи")
+        self.connected = True
+
+    async def set(self, lat, lon):
+        self.point = (lat, lon)
+
+    async def clear(self):
+        self.point = None
+
+    async def close(self):
+        self.connected = False
+
+
+class Groups(unittest.IsolatedAsyncioTestCase):
+    async def test_one_failure_does_not_stop_others(self):
+        good, bad = Member("a"), Member("b", broken=True)
+        with mock.patch("builtins.print"):
+            await spoof.Group([good, bad]).set(1, 2)
+        self.assertEqual(good.point, (1, 2))
+        self.assertIsNone(bad.point)
+
+    async def test_error_when_nobody_succeeded(self):
+        with mock.patch("builtins.print"), self.assertRaises(ConnectionResetError):
+            await spoof.Group([Member("b", broken=True)]).set(1, 2)
+
+
+def make_fleet(*infos):
+    """Набор устройств без настоящих соединений: request просто запоминает точку."""
+    fleet = spoof.Fleet()
+    for info in infos:
+        sp = spoof.Spoofer(info["udid"])
+        sp.info = dict(info)
+
+        async def request(lat, lon=None, sp=sp):
+            sp.desired = None if lat is None else (lat, lon)
+
+        sp.request = request
+        fleet.devices[info["udid"]] = sp
+    return fleet
+
+
+class Fleets(unittest.IsolatedAsyncioTestCase):
+    async def test_point_goes_only_to_selected(self):
+        fleet = make_fleet(IPHONE, IPAD)
+        await fleet.set(["BBBB-2"], 1, 2)
+        self.assertIsNone(fleet.devices["AAAA-1"].desired)
+        self.assertEqual(fleet.devices["BBBB-2"].desired, (1, 2))
+
+    async def test_several_devices_require_explicit_target(self):
+        with self.assertRaises(spoof.UserError):
+            await make_fleet(IPHONE, IPAD).set(None, 1, 2)
+
+    async def test_empty_selection_changes_nothing(self):
+        fleet = make_fleet(IPHONE, IPAD)
+        with self.assertRaises(spoof.UserError):
+            await fleet.set([], 1, 2)
+        self.assertTrue(all(sp.desired is None for sp in fleet.devices.values()))
+
+    async def test_clear_without_target_clears_everyone(self):
+        fleet = make_fleet(IPHONE, IPAD)
+        await fleet.set(["AAAA-1", "BBBB-2"], 1, 2)
+        await fleet.clear()
+        self.assertTrue(all(sp.desired is None for sp in fleet.devices.values()))
+
+    async def test_point_waits_for_first_device(self):
+        fleet = spoof.Fleet()
+        await fleet.set(None, 1, 2)
+        self.assertEqual(fleet.state()["pending"], {"lat": 1, "lon": 2})
+
+    def test_name_filter(self):
+        fleet = spoof.Fleet(["бориса"])
+        self.assertTrue(fleet._allowed(IPAD))
+        self.assertFalse(fleet._allowed(IPHONE))
+
+
 class MapServerSecurity(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.sp = spoof.Spoofer()
-        self.requests = []
-
-        async def fake_request(lat, lon=None):
-            self.requests.append((lat, lon))
-
-        self.sp.request = fake_request
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), spoof.make_handler(self.sp, asyncio.get_running_loop(), 0))
+        self.fleet = make_fleet(IPHONE)
+        loop = asyncio.get_running_loop()
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), spoof.make_handler(self.fleet, loop, 0))
         self.port = self.httpd.server_address[1]
         # обработчику нужен настоящий порт для проверки заголовка Host
-        self.httpd.RequestHandlerClass = spoof.make_handler(self.sp, asyncio.get_running_loop(), self.port)
+        self.httpd.RequestHandlerClass = spoof.make_handler(self.fleet, loop, self.port)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
     async def asyncTearDown(self):
         await asyncio.to_thread(self.httpd.shutdown)
         self.httpd.server_close()
+
+    @property
+    def point(self):
+        return self.fleet.devices["AAAA-1"].desired
 
     async def post(self, body, headers=None):
         def send():
@@ -158,7 +279,7 @@ class MapServerSecurity(unittest.IsolatedAsyncioTestCase):
 
     async def test_valid_request(self):
         self.assertEqual(await self.post({"lat": 1, "lon": 2}), 200)
-        self.assertEqual(self.requests, [(1.0, 2.0)])
+        self.assertEqual(self.point, (1.0, 2.0))
 
     async def test_foreign_origin_rejected(self):
         self.assertEqual(await self.post({"lat": 1, "lon": 2}, {"Origin": "http://evil.example"}), 403)
@@ -170,9 +291,10 @@ class MapServerSecurity(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.post({"lat": 1, "lon": 2}, {"Content-Type": "text/plain"}), 403)
 
     async def test_bad_values(self):
-        self.assertEqual(await self.post({"lat": 999, "lon": 2}), 400)
-        self.assertEqual(await self.post({"lat": "x"}), 400)
-        self.assertEqual(self.requests, [])
+        for body in ({"lat": 999, "lon": 2}, {"lat": "x"}, [1, 2],
+                     {"lat": 1, "lon": 2, "devices": "AAAA-1"}, {"lat": 1, "lon": 2, "devices": ["нет"]}):
+            self.assertEqual(await self.post(body), 400, body)
+        self.assertIsNone(self.point)
 
 
 if __name__ == "__main__":

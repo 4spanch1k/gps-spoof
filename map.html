@@ -18,14 +18,22 @@
   body { font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
   #map { position: fixed; inset: 0; cursor: crosshair; }
   #panel {
-    position: fixed; z-index: 1000; top: 12px; left: 56px; width: 290px; box-sizing: border-box;
+    position: fixed; z-index: 1000; top: 12px; left: 56px; width: 300px; box-sizing: border-box;
+    max-height: calc(100% - 24px); overflow-y: auto;
     background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px;
     box-shadow: 0 4px 18px rgba(0,0,0,.18);
   }
   h1 { font-size: 15px; margin: 0 0 2px; }
-  #device { color: var(--muted); font-size: 12px; margin-bottom: 8px; min-height: 17px; }
+  #summary { color: var(--muted); font-size: 12px; margin-bottom: 8px; min-height: 17px; }
+  #devices { list-style: none; margin: 0 0 8px; padding: 0; }
+  #devices:empty { display: none; }
+  #devices label { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  #devices input { flex: none; width: auto; margin: 3px 0 0; }
+  .name { font-weight: 600; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
+  #all-row { font-size: 12px; }
   #state { font-weight: 600; margin-bottom: 10px; }
-  #state.ok { color: var(--ok); } #state.warn { color: var(--warn); } #state.err { color: var(--err); }
   .row { display: flex; gap: 6px; margin-bottom: 8px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
   button, input {
@@ -36,11 +44,10 @@
   button { cursor: pointer; }
   button:hover { border-color: var(--accent); }
   button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-  button:disabled { opacity: .5; cursor: default; }
   .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
   #err { color: var(--err); font-size: 12px; white-space: pre-wrap; margin-top: 8px; }
   #err:empty { display: none; }
-  @media (max-width: 480px) { #panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; } }
+  @media (max-width: 480px) { #panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 60%; } }
 </style>
 </head>
 <body>
@@ -48,7 +55,8 @@
 
 <div id="panel">
   <h1>GPS на карте</h1>
-  <div id="device">подключаюсь…</div>
+  <div id="summary">подключаюсь…</div>
+  <ul id="devices"></ul>
   <div id="state">—</div>
 
   <div class="chips" id="presets"></div>
@@ -62,7 +70,7 @@
     <button id="clear" type="button">Сбросить на реальную</button>
   </div>
   <div id="err" role="alert"></div>
-  <div class="hint">Клик по карте ставит локацию. Маркер можно перетащить. Если связь с iPhone оборвётся, точка восстановится сама.</div>
+  <div class="hint">Клик по карте ставит локацию выбранным устройствам. Если связь оборвётся, точка восстановится сама.</div>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -75,9 +83,25 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
 }).addTo(map);
 
-let marker = null;
-let busy = false;      // идёт запрос пользователя: фоновое обновление его не перебивает
-let lastKey = "";      // какая точка сейчас нарисована маркером
+const markers = new Map();   // "lat,lon" -> маркер
+let last = { devices: [], pending: null };
+let busy = false;            // идёт запрос пользователя: фоновое обновление его не перебивает
+let listKey = "";            // чтобы не перерисовывать список без изменений
+let inputKey = "";           // какая точка сейчас записана в поля ввода
+const selected = new Set(loadSelection());
+
+function loadSelection() {
+  try { return JSON.parse(localStorage.getItem("gps-selected") || "[]"); } catch { return []; }
+}
+function saveSelection() {
+  try { localStorage.setItem("gps-selected", JSON.stringify([...selected])); } catch {}
+}
+
+// Выбранные устройства. Если оно одно, выбирать нечего.
+function chosen() {
+  const all = last.devices;
+  return all.length === 1 ? all : all.filter((d) => selected.has(d.udid));
+}
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : {
@@ -92,49 +116,152 @@ async function api(path, body) {
 
 function show(state, cls) { const el = $("state"); el.textContent = state; el.className = cls || ""; }
 function fail(e) { $("err").textContent = e.message; show("Ошибка", "err"); }
+const fmt = (loc) => `${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}`;
+const nameOf = (d) => d.name || d.udid;
 
-function place(lat, lon) {
-  if (!marker) {
-    marker = L.marker([lat, lon], { draggable: true }).addTo(map);
-    marker.on("dragend", () => { const p = marker.getLatLng(); setLocation(p.lat, p.lng); });
-  } else {
-    marker.setLatLng([lat, lon]);
-  }
-  $("lat").value = lat.toFixed(6);
-  $("lon").value = lon.toFixed(6);
+function statusOf(d) {
+  if (d.location && d.applied) return [`стоит ${fmt(d.location)}`, "ok"];
+  if (d.location) return [`жду связи, точка ${fmt(d.location)}`, "warn"];
+  if (!d.connected) return ["не на связи", "warn"];
+  return ["реальная локация", "ok"];
 }
 
-// Показать состояние сервера: что хотим поставить, стоит ли, на связи ли iPhone.
-function render(st) {
-  const d = st.device || {};
-  $("device").textContent = d.name ? `${d.name} · iOS ${d.ios}${d.via ? " · " + d.via : ""}` : "iPhone пока не подключён";
-  const loc = st.location;
-  if (loc) {
-    const key = `${loc.lat},${loc.lon}`;
-    if (key !== lastKey) { place(loc.lat, loc.lon); lastKey = key; }
-  } else if (marker) {
-    marker.remove(); marker = null; lastKey = "";
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+
+function checkbox(checked, disabled, onChange) {
+  const box = el("input");
+  box.type = "checkbox"; box.checked = checked; box.disabled = disabled;
+  box.addEventListener("change", () => onChange(box.checked));
+  return box;
+}
+
+function renderList() {
+  const all = last.devices;
+  const picked = new Set(chosen().map((d) => d.udid));
+  const key = JSON.stringify([all.map((d) => [d.udid, d.name, d.ios, d.via, statusOf(d)]), [...picked]]);
+  if (key === listKey) return;
+  listKey = key;
+  const list = $("devices");
+  list.replaceChildren();
+  if (all.length > 1) {
+    const label = el("label");
+    label.id = "all-row";
+    label.append(checkbox(picked.size === all.length, false, (on) => {
+      all.forEach((d) => (on ? selected.add(d.udid) : selected.delete(d.udid)));
+      saveSelection(); render(last);
+    }), el("span", "Все устройства"));
+    list.append(el("li"));
+    list.lastChild.append(label);
   }
-  const coords = loc ? `${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}` : "";
-  if (loc && st.applied) show(`Локация: ${coords}`, "ok");
-  else if (loc) show(`Жду iPhone… точку ${coords} поставлю, когда он вернётся`, "warn");
-  else if (!st.connected) show("iPhone не на связи", "warn");
-  else show("Реальная локация", "ok");
-  $("err").textContent = !st.connected && st.error ? st.error.split("\n")[0] : "";
+  for (const d of all) {
+    const text = el("div");
+    const [status, cls] = statusOf(d);
+    const meta = [d.model, d.ios && `iOS ${d.ios}`, d.via].filter(Boolean).join(" · ");
+    text.append(el("div", nameOf(d), "name"), el("div", meta, "meta"), el("div", status, `meta ${cls}`));
+    const label = el("label");
+    label.append(checkbox(picked.has(d.udid), all.length === 1, (on) => {
+      on ? selected.add(d.udid) : selected.delete(d.udid);
+      saveSelection(); render(last);
+    }), text);
+    const item = el("li");
+    item.append(label);
+    list.append(item);
+  }
+}
+
+// Один маркер на каждую точку; в подсказке — кто там стоит.
+function renderMarkers() {
+  const points = new Map();
+  for (const d of last.devices) {
+    if (!d.location) continue;
+    const key = `${d.location.lat},${d.location.lon}`;
+    if (!points.has(key)) points.set(key, { loc: d.location, names: [] });
+    points.get(key).names.push(nameOf(d));
+  }
+  if (last.pending) points.set(`${last.pending.lat},${last.pending.lon}`, { loc: last.pending, names: ["ждёт устройство"] });
+  for (const [key, marker] of markers) {
+    if (!points.has(key)) { marker.remove(); markers.delete(key); }
+  }
+  for (const [key, { loc, names }] of points) {
+    let marker = markers.get(key);
+    if (!marker) {
+      marker = L.marker([loc.lat, loc.lon], { draggable: true }).addTo(map);
+      marker.on("dragend", () => { const p = marker.getLatLng(); markers.delete(key); marker.remove(); setLocation(p.lat, p.lng); });
+      marker.bindTooltip("");
+      markers.set(key, marker);
+    }
+    marker.setTooltipContent(el("span", names.join(", ")));
+  }
+}
+
+function renderState() {
+  const all = last.devices;
+  const sel = chosen();
+  $("err").textContent = "";
+  if (!all.length) {
+    if (last.pending) show(`Жду устройство… точку ${fmt(last.pending)} поставлю, когда оно появится`, "warn");
+    else show("Устройств пока нет", "warn");
+    return;
+  }
+  if (!sel.length) return show("Выберите устройство", "warn");
+
+  const offline = sel.find((d) => !d.connected && d.error);
+  if (offline) $("err").textContent = `${nameOf(offline)}: ${offline.error.split("\n")[0]}`;
+
+  if (sel.length === 1) {
+    const d = sel[0];
+    if (d.location && d.applied) show(`Локация: ${fmt(d.location)}`, "ok");
+    else if (d.location) show(`Жду iPhone… точку ${fmt(d.location)} поставлю, когда он вернётся`, "warn");
+    else if (!d.connected) show("Устройство не на связи", "warn");
+    else show("Реальная локация", "ok");
+    return;
+  }
+  const set = sel.filter((d) => d.location);
+  const applied = set.filter((d) => d.applied).length;
+  const offlineCount = sel.filter((d) => !d.connected).length;
+  if (set.length) show(`Подмена стоит у ${applied} из ${sel.length}` + (set.length > applied ? `, ждём ${set.length - applied}` : ""), applied === sel.length ? "ok" : "warn");
+  else if (offlineCount) show(`Не на связи: ${offlineCount} из ${sel.length}`, "warn");
+  else show(`Реальная локация у ${sel.length} устройств`, "ok");
+}
+
+// Показать состояние сервера.
+function render(st) {
+  last = { devices: st.devices || [], pending: st.pending || null };
+  const n = last.devices.length;
+  if (n === 1) { selected.add(last.devices[0].udid); saveSelection(); }   // появится второе — первое останется выбранным
+  $("summary").textContent = n === 0 ? "устройства пока не подключены" : n === 1 ? "одно устройство" : `устройств: ${n}, выбрано: ${chosen().length}`;
+  renderList();
+  renderMarkers();
+  const loc = (chosen().find((d) => d.location) || {}).location || last.pending;
+  const key = loc ? `${loc.lat},${loc.lon}` : "";
+  if (key && key !== inputKey) { $("lat").value = loc.lat.toFixed(6); $("lon").value = loc.lon.toFixed(6); }
+  inputKey = key;
+  renderState();
+}
+
+// Тело запроса: без устройств сервер запоминает точку до их появления.
+function body(extra) {
+  return last.devices.length ? { ...extra, devices: chosen().map((d) => d.udid) } : extra;
+}
+
+async function send(path, extra) {
+  if (last.devices.length && !chosen().length) return fail(new Error("Отметьте хотя бы одно устройство в списке."));
+  show("отправляю…");
+  busy = true;
+  try { render(await api(path, body(extra))); return true; }
+  catch (e) { fail(e); return false; }
+  finally { busy = false; }
 }
 
 async function setLocation(lat, lon, { fly = false } = {}) {
   lon = Math.round((((lon + 540) % 360) - 180) * 1e7) / 1e7;   // карта может быть «размотана» за 180°
   lat = Math.round(lat * 1e7) / 1e7;
-  $("err").textContent = "";
-  show("ставлю…");
-  busy = true;
-  try {
-    const st = await api("/api/set", { lat, lon });
-    lastKey = "";
-    render(st);
-    if (fly) map.flyTo([lat, lon], Math.max(map.getZoom(), 10));
-  } catch (e) { fail(e); } finally { busy = false; }
+  if (await send("/api/set", { lat, lon }) && fly) map.flyTo([lat, lon], Math.max(map.getZoom(), 10));
 }
 
 map.on("click", (e) => setLocation(e.latlng.lat, e.latlng.lng));
@@ -147,11 +274,7 @@ $("manual").addEventListener("submit", (e) => {
   setLocation(lat, lon, { fly: true });
 });
 
-$("clear").addEventListener("click", async () => {
-  $("err").textContent = "";
-  busy = true;
-  try { render(await api("/api/clear", {})); } catch (e) { fail(e); } finally { busy = false; }
-});
+$("clear").addEventListener("click", () => send("/api/clear", {}));
 
 async function refresh() {
   if (busy) return;
@@ -163,14 +286,14 @@ async function refresh() {
   try {
     const st = await api("/api/state");
     for (const p of Object.values(st.presets || {})) {
-      const b = document.createElement("button");
+      const b = el("button", p.name);
       b.type = "button";
-      b.textContent = p.name;
       b.addEventListener("click", () => setLocation(p.lat, p.lon, { fly: true }));
       $("presets").appendChild(b);
     }
     render(st);
-    if (st.location) map.setView([st.location.lat, st.location.lon], 10);
+    const first = (st.devices || []).find((d) => d.location);
+    if (first) map.setView([first.location.lat, first.location.lon], 10);
   } catch (e) { fail(e); }
   setInterval(refresh, 3000);
 })();
