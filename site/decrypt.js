@@ -2,10 +2,10 @@
 // Эффект перенесён на чистый JavaScript из компонента Decrypt Text (Motiq,
 // https://motiq.dev/components/decrypt-text), лицензия MIT.
 window.decrypt = (element, options = {}) => {
-  const { pool = "#%&@$?!*+=/{}[]<>~^", speed = 45, stagger = 55, startDelay = 350, jitter = 120, hover = true } = options;
+  const { pool = "#%&@$?!*+=/{}[]<>~^", speed = 45, stagger = 55, startDelay = 350, jitter = 120 } = options;
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const SPREAD = 35, FLASH = 420, COOLDOWN = 1500;
-  let frame = 0, finish = 0, running = false, startedAt = -Infinity;
+  const SPREAD = 35, FLASH = 420;
+  let frame = 0, finish = 0;
 
   const span = (className, text) => {
     const node = document.createElement("span");
@@ -68,8 +68,7 @@ window.decrypt = (element, options = {}) => {
       cell.textContent = pick();
       return { cell, lockAt: startDelay + index * stagger + (Math.random() * 2 - 1) * jitter, nextAt: 0 };
     });
-    const begin = (startedAt = performance.now());
-    running = true;
+    const begin = performance.now();
     let left = queue.length;
     const step = () => {
       const now = performance.now() - begin;
@@ -89,18 +88,12 @@ window.decrypt = (element, options = {}) => {
         frame = requestAnimationFrame(step);
         return;
       }
-      running = false;
       finish = setTimeout(settle, FLASH);
     };
     frame = requestAnimationFrame(step);
   }
 
   build();
-  if (hover) {
-    element.addEventListener("pointerenter", () => {
-      if (!running && performance.now() - startedAt > COOLDOWN) play();
-    });
-  }
 
   return { play };
 };
