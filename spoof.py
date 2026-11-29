@@ -18,33 +18,23 @@ iOS — через pymobiledevice3, Android 12+ — через adb.
 Ctrl+C — вернуть реальную локацию и выйти.
 """
 
-import os
 import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-VENV = HERE / ".venv"
-IS_WINDOWS = os.name == "nt"
-VENV_PYTHON = VENV / ("Scripts/python.exe" if IS_WINDOWS else "bin/python")
+sys.path.insert(0, str(HERE))
+import bootstrap
+from bootstrap import IS_WINDOWS
 
 # консоль Windows может не уметь некоторые символы: заменяем их, а не падаем
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(errors="replace")
 
-# Запуск без активации окружения: перезапускаемся в .venv, если он рядом.
-if __name__ == "__main__" and VENV_PYTHON.exists() and Path(sys.prefix).resolve() != VENV.resolve():
-    if not IS_WINDOWS:
-        os.execv(str(VENV_PYTHON), [str(VENV_PYTHON), *sys.argv])
-    # на Windows execv не заменяет процесс: запускаем дочерний и ждём, пока он сам уберёт подмену
-    child = subprocess.Popen([str(VENV_PYTHON), *sys.argv])
-    while True:
-        try:
-            sys.exit(child.wait())
-        except KeyboardInterrupt:
-            continue
+if __name__ == "__main__":
+    bootstrap.use_venv()
 
 import argparse
 import asyncio
@@ -52,12 +42,13 @@ import contextlib
 import json
 import math
 import threading
+import time
 import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-sys.path.insert(0, str(HERE))
 import android
+import tunnel
 
 try:
     from defusedxml import ElementTree as DefusedET
@@ -134,7 +125,7 @@ HINT_MOUNT = (
 
 def explain(e: BaseException) -> str:
     """Перевести исключение pymobiledevice3 в понятное сообщение."""
-    if isinstance(e, (UserError, android.AdbError)):
+    if isinstance(e, (UserError, android.AdbError, tunnel.TunnelError)):
         return str(e)
     if isinstance(e, (pmd_exc.NoDeviceConnectedError, pmd_exc.ConnectionFailedToUsbmuxdError)):
         return (
@@ -1093,6 +1084,20 @@ def make_handler(fleet: Fleet, loop: asyncio.AbstractEventLoop, port: int):
     def run(coro):
         return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=30)
 
+    def tunnel_state() -> dict:
+        return {"running": tunneld_running(), "can_start": tunnel.can_start()}
+
+    def start_tunnel() -> dict:
+        if not tunneld_running():
+            tunnel.start_elevated()
+            for _ in range(20):  # службе нужно несколько секунд, чтобы начать отвечать
+                if tunneld_running():
+                    break
+                time.sleep(0.5)
+            else:
+                raise tunnel.TunnelError("Туннель запущен, но не отвечает. Попробуйте ещё раз через минуту.")
+        return tunnel_state()
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -1121,7 +1126,7 @@ def make_handler(fleet: Fleet, loop: asyncio.AbstractEventLoop, port: int):
                 except FileNotFoundError:
                     return self._json(500, {"error": "map.html не найден"})
             if self.path == "/api/state":
-                return self._json(200, {**fleet.state(), "presets": load_presets()})
+                return self._json(200, {**fleet.state(), "tunnel": tunnel_state(), "presets": load_presets()})
             self._json(404, {"error": "not found"})
 
         def do_POST(self):
@@ -1136,6 +1141,8 @@ def make_handler(fleet: Fleet, loop: asyncio.AbstractEventLoop, port: int):
             try:
                 length = int(self.headers.get("Content-Length", 0))
                 data = json.loads(self.rfile.read(length) or b"{}")
+                if self.path == "/api/tunnel":
+                    return self._json(200, {"ok": True, "tunnel": start_tunnel()})
                 devices = data.get("devices")
                 if devices is not None and not (isinstance(devices, list) and all(isinstance(d, str) for d in devices)):
                     return self._json(400, {"error": "devices должен быть списком UDID."})
@@ -1150,7 +1157,7 @@ def make_handler(fleet: Fleet, loop: asyncio.AbstractEventLoop, port: int):
                 return self._json(404, {"error": "not found"})
             except (KeyError, ValueError, TypeError, AttributeError):
                 return self._json(400, {"error": "Нужны числа lat и lon."})
-            except UserError as e:
+            except (UserError, tunnel.TunnelError) as e:
                 return self._json(400, {"error": str(e)})
             except Exception as e:
                 return self._json(500, {"error": explain(e)})
@@ -1158,35 +1165,53 @@ def make_handler(fleet: Fleet, loop: asyncio.AbstractEventLoop, port: int):
     return Handler
 
 
-async def cmd_serve(args) -> None:
+async def serve_map(device: list[str] | None, port: int, wait, on_ready=None) -> None:
+    """Сервер интерфейса. Работает, пока не завершится wait(); затем снимает подмену с устройств.
+    port=0 — любой свободный порт. on_ready(url) вызывается, как только страница доступна."""
     if not MAP_FILE.exists():
         raise UserError(f"Нет файла {MAP_FILE.name}.")
     loop = asyncio.get_running_loop()
-    fleet = Fleet(args.device)
+    fleet = Fleet(device)
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(fleet, loop, args.port))
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
     except OSError as e:
-        raise UserError(f"Порт {args.port} занят ({e}). Укажите другой: serve --port 8766")
+        raise UserError(f"Порт {port} занят ({e}). Укажите другой: serve --port 8766")
+    port = httpd.server_address[1]
+    httpd.RequestHandlerClass = make_handler(fleet, loop, port)  # обработчику нужен настоящий порт
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{args.port}/"
     watcher = None
     try:
+        if on_ready:
+            on_ready(f"http://127.0.0.1:{port}/")
         await fleet.scan()
         if not fleet.devices:
             print("Устройств пока нет. Карта запущена и подключит их, как только они появятся.")
         watcher = asyncio.create_task(fleet.watch())
-        if not args.no_open:
-            webbrowser.open(url)
-        await hold(
-            f"Карта: {url}\nКлик по карте ставит локацию выбранным устройствам. При обрыве связи точка "
-            "восстановится сама. Ctrl+C — вернуть реальную и выйти."
-        )
+        await wait()
     finally:
         if watcher is not None:
             watcher.cancel()
         httpd.shutdown()
+        httpd.server_close()
         await fleet.close()
         print("\nРеальная локация возвращена.")
+
+
+async def cmd_serve(args) -> None:
+    opened: list[str] = []
+
+    def ready(url: str) -> None:
+        opened.append(url)
+        if not args.no_open:
+            webbrowser.open(url)
+
+    async def wait() -> None:
+        await hold(
+            f"Карта: {opened[0]}\nКлик по карте ставит локацию выбранным устройствам. При обрыве связи точка "
+            "восстановится сама. Ctrl+C — вернуть реальную и выйти."
+        )
+
+    await serve_map(args.device, args.port, wait, ready)
 
 
 # ---------- main ----------

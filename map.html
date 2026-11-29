@@ -25,6 +25,11 @@
   }
   h1 { font-size: 15px; margin: 0 0 2px; }
   #summary { color: var(--muted); font-size: 12px; margin-bottom: 8px; min-height: 17px; }
+  #tunnel { border: 1px solid var(--warn); border-radius: 8px; padding: 8px; margin-bottom: 8px; font-size: 12px; }
+  #tunnel button { margin-top: 6px; }
+  details { margin-top: 8px; font-size: 12px; }
+  summary { cursor: pointer; color: var(--accent); }
+  details ol { margin: 4px 0 8px; padding-left: 18px; }
   #devices { list-style: none; margin: 0 0 8px; padding: 0; }
   #devices:empty { display: none; }
   #devices label { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--line); cursor: pointer; }
@@ -56,6 +61,10 @@
 <div id="panel">
   <h1>GPS на карте</h1>
   <div id="summary">подключаюсь…</div>
+  <div id="tunnel" hidden>
+    <div>Для iPhone и iPad (iOS 17+) нужен туннель. Сейчас он выключен.</div>
+    <button class="primary" id="tunnel-start" type="button">Включить туннель</button>
+  </div>
   <ul id="devices"></ul>
   <div id="state">—</div>
 
@@ -71,6 +80,21 @@
   </div>
   <div id="err" role="alert"></div>
   <div class="hint">Клик по карте ставит локацию выбранным устройствам. Если связь оборвётся, точка восстановится сама.</div>
+  <details id="help">
+    <summary>Как подключить телефон</summary>
+    <b>iPhone и iPad</b>
+    <ol>
+      <li>Подключите кабелем, разблокируйте и нажмите «Доверять».</li>
+      <li>Настройки → Конфиденциальность и безопасность → Режим разработчика → включить и перезагрузить.</li>
+      <li>Включите туннель кнопкой выше (нужен пароль компьютера).</li>
+    </ol>
+    <b>Android 12 и новее</b>
+    <ol>
+      <li>Настройки → О телефоне → 7 раз нажмите «Номер сборки».</li>
+      <li>В разделе «Для разработчиков» включите «Отладку по USB».</li>
+      <li>Подключите кабель и разрешите отладку этому компьютеру. Нужен adb на компьютере.</li>
+    </ol>
+  </details>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -229,6 +253,25 @@ function renderState() {
   else show(`Реальная локация у ${sel.length} устройств`, "ok");
 }
 
+// Предложить туннель, только если он выключен и может понадобиться.
+function renderTunnel(t) {
+  if (!t) return;
+  const apple = !last.devices.length || last.devices.some((d) => !d.udid.startsWith("android:"));
+  $("tunnel").hidden = t.running || !apple;
+  $("tunnel-start").hidden = !t.can_start;
+}
+
+$("tunnel-start").addEventListener("click", async () => {
+  const button = $("tunnel-start");
+  button.disabled = true;
+  button.textContent = "Жду пароль…";
+  $("err").textContent = "";
+  busy = true;
+  try { renderTunnel((await api("/api/tunnel", {})).tunnel); }
+  catch (e) { fail(e); }
+  finally { busy = false; button.disabled = false; button.textContent = "Включить туннель"; }
+});
+
 // Показать состояние сервера.
 function render(st) {
   last = { devices: st.devices || [], pending: st.pending || null };
@@ -242,6 +285,7 @@ function render(st) {
   if (key && key !== inputKey) { $("lat").value = loc.lat.toFixed(6); $("lon").value = loc.lon.toFixed(6); }
   inputKey = key;
   renderState();
+  renderTunnel(st.tunnel);
 }
 
 // Тело запроса: без устройств сервер запоминает точку до их появления.
@@ -292,6 +336,7 @@ async function refresh() {
       $("presets").appendChild(b);
     }
     render(st);
+    if (!(st.devices || []).length) $("help").open = true;
     const first = (st.devices || []).find((d) => d.location);
     if (first) map.setView([first.location.lat, first.location.lon], 10);
   } catch (e) { fail(e); }

@@ -63,6 +63,29 @@ Use `python spoof.py` instead of `./spoof.py`, and install dependencies with `.v
 For iPhone, install the Apple Devices app (drivers) and run the tunnel in an administrator PowerShell:
 `.venv\Scripts\pymobiledevice3 remote tunneld --wifi`.
 
+## 🖥️ App
+
+The same map with device list, connection help and a button that starts the iOS tunnel through the system
+password prompt:
+
+```bash
+.venv/bin/python app.py
+```
+
+It opens its own window if `pywebview` is installed, otherwise a browser tab.
+
+Build the app (macOS gives `dist/GPS Spoof.app`; the Windows build must be made on Windows):
+
+```bash
+.venv/bin/pip install -r requirements-app.txt
+```
+
+```bash
+.venv/bin/pyinstaller --noconfirm gps-spoof.spec
+```
+
+The build is unsigned, `adb` is not bundled, and there are no downloadable installers yet.
+
 ## 🧰 Commands
 
 | Command | Description |

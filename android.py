@@ -15,6 +15,7 @@ MIN_SDK = 31  # Android 12: раньше команд для тестовых и
 SHELL_PACKAGE = "com.android.shell"
 REQUIRED_PROVIDER = "gps"
 OPTIONAL_PROVIDERS = ("network", "fused")  # поддерживаются не на всех прошивках
+HOMEBREW_ADB = ("/opt/homebrew/bin/adb", "/usr/local/bin/adb")
 
 HINT_ADB = (
     "Не найден adb. Установите Android platform-tools:\n"
@@ -47,6 +48,10 @@ def find_adb() -> str | None:
     for root in roots:
         if root and (candidate := Path(root) / "platform-tools" / exe).is_file():
             return str(candidate)
+    # программа, запущенная из Finder, не видит PATH терминала: смотрим папки Homebrew
+    for candidate in HOMEBREW_ADB:
+        if Path(candidate).is_file():
+            return candidate
     return None
 
 

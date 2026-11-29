@@ -3,6 +3,10 @@
 __pycache__/
 *.py[cod]
 
+# результаты сборки программы
+build/
+dist/
+
 # локальное
 .DS_Store
 *.log

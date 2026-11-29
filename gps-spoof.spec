@@ -1,0 +1,43 @@
+# Сборка программы: pyinstaller --noconfirm gps-spoof.spec
+# macOS даёт "dist/GPS Spoof.app", Windows — "dist/GPS Spoof/GPS Spoof.exe" (собирать на Windows).
+import sys
+
+from PyInstaller.utils.hooks import collect_all, copy_metadata
+
+NAME = "GPS Spoof"
+VERSION = "0.1.0"
+
+datas = [("map.html", "."), ("presets.json", ".")]
+binaries, hiddenimports = [], []
+# эти пакеты подгружают модули и файлы динамически: берём их целиком
+for package in ("pymobiledevice3", "pytun_pmd3", "developer_disk_image"):
+    package_datas, package_binaries, package_imports = collect_all(package)
+    datas += package_datas
+    binaries += package_binaries
+    hiddenimports += package_imports
+datas += copy_metadata("pymobiledevice3")
+
+a = Analysis(
+    ["app.py"],
+    pathex=["."],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+)
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, exclude_binaries=True, name=NAME, console=False)
+coll = COLLECT(exe, a.binaries, a.datas, name=NAME)
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        coll,
+        name=f"{NAME}.app",
+        bundle_identifier="com.gps-spoof.app",
+        version=VERSION,
+        info_plist={
+            "NSHighResolutionCapable": True,
+            "NSLocalNetworkUsageDescription": "Нужно, чтобы находить ваши iPhone и iPad в локальной сети.",
+            "NSBonjourServices": ["_apple-mobdev2._tcp", "_remotepairing._tcp", "_remoted._tcp"],
+            "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
+        },
+    )
