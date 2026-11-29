@@ -180,6 +180,8 @@ section { padding-top: clamp(64px, 9vw, 112px); }
 .footer em { color: #ffb067; }
 .downloads { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 36px; }
 .requirements { margin-top: 22px; font-size: 15px; color: rgb(255 255 255 / .78); max-width: 62ch; }
+.requirements + .requirements { margin-top: 8px; font-size: 13px; }
+.requirements a { text-underline-offset: 3px; }
 
 /* ---------- телефон ---------- */
 @media (max-width: 760px) {

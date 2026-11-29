@@ -73,6 +73,9 @@ class Application(unittest.TestCase):
         self.assertTrue(json.loads(body)["tunnel"]["running"])
         start.assert_called_once()
 
+    def test_selftest_passes(self):
+        self.assertEqual(app.main(["selftest"]), 0)
+
     def test_stop_closes_server(self):
         self.backend.stop()
         with self.assertRaises(OSError):

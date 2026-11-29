@@ -3,6 +3,7 @@
 
     python app.py            открыть программу
     python app.py tunneld    служебный режим: туннель iOS (нужны права администратора)
+    python app.py selftest   проверить, что сборка цела; телефоны не трогает
 
 С пакетом pywebview открывается своё окно, без него — вкладка браузера.
 """
@@ -81,15 +82,51 @@ def show_window(url: str, on_close=lambda: None) -> None:
     webview.start()
 
 
+def selftest() -> int:
+    """Все ли части на месте: нужна после сборки приложения. К телефонам не обращается."""
+    import urllib.request
+
+    import certifi
+    from pymobiledevice3.services.amfi import AmfiService  # noqa: F401
+    from pymobiledevice3.services.mobile_image_mounter import auto_mount  # noqa: F401
+    from pymobiledevice3.tunneld.server import TunneldRunner  # noqa: F401
+
+    import diagnose
+    import spoof
+
+    async def no_devices():
+        return {}
+
+    spoof.find_devices = no_devices
+    backend = Backend(spoof.serve_map)
+    url = backend.start()
+    try:
+        page = urllib.request.urlopen(url, timeout=10).read().decode()
+        state = urllib.request.urlopen(url + "api/state", timeout=10).read().decode()
+    finally:
+        backend.stop()
+    problems = [name for name, ok in (
+        ("страница интерфейса", 'id="open-check"' in page),
+        ("быстрые точки", "presets" in state and "lat" in state),
+        ("сертификаты", Path(certifi.where()).is_file()),
+    ) if not ok]
+    print(f"GPS Spoof {diagnose.VERSION}: " + ("сборка в порядке" if not problems else f"не хватает: {', '.join(problems)}"))
+    return 1 if problems else 0
+
+
 def main(argv: list[str]) -> int:
     if argv == ["tunneld"]:
         import tunnel
 
         tunnel.run()
         return 0
+    if argv == ["selftest"]:
+        return selftest()
 
+    import journal
     import spoof
 
+    journal.install()  # в приложении нет терминала: сообщения остаются в журнале
     backend = Backend(spoof.serve_map)
     try:
         url = backend.start()

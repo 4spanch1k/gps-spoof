@@ -157,6 +157,37 @@
   #theme { left: 12px; bottom: 12px; min-height: 34px; padding: 0 14px; border-radius: 999px; font-size: 12px; font-weight: 600; }
   #theme:hover { border-color: var(--orange); }
 
+  /* ---------- проверка «почему не работает» ---------- */
+  #open-check { margin-left: auto; min-height: 32px; padding: 0 12px; font-size: 12px; }
+  #help-now { min-height: 30px; padding: 0 12px; font-size: 12px; }
+  #checkup { width: min(620px, calc(100% - 32px)); max-width: none; max-height: calc(100% - 40px); padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 24px; background: var(--ink); color: var(--white); box-shadow: 0 30px 80px rgb(0 0 0 / .6); }
+  #checkup[open] { display: flex; flex-direction: column; }
+  #checkup::backdrop { background: rgb(8 5 4 / .72); }
+  .sheet-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid var(--line); }
+  .sheet-head h2 { color: var(--white); font-size: 18px; font-weight: 800; letter-spacing: -.01em; text-transform: none; }
+  #check-note { margin-top: 3px; color: var(--sand); font-size: 13px; white-space: pre-wrap; }
+  #close-check { margin-left: auto; flex: none; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 50%; background: transparent; font-size: 18px; line-height: 1; }
+  #close-check:hover { border-color: var(--orange); }
+  .sheet-body { flex: 1; min-height: 60px; overflow: hidden auto; padding: 4px 20px 18px; scrollbar-width: thin; scrollbar-color: #4a3d37 transparent; }
+  .sheet-body h3 { margin: 16px 0 8px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .checks { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .check { display: flex; gap: 12px; padding: 9px 12px; border: 1px solid transparent; border-radius: 14px; color: var(--white); }  /* цвет статуса — только у значка */
+  .check.warn { border-color: rgb(255 176 103 / .4); background: var(--surface); }
+  .check.fail { border-color: rgb(255 122 107 / .55); background: var(--surface); }
+  .mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ok); color: var(--ink); font-size: 13px; font-weight: 800; }
+  .warn .mark { background: var(--warn); }
+  .fail .mark { background: var(--err); }
+  .check b { font-weight: 600; }
+  .check p { margin: 0; color: var(--muted); font-size: 13px; }
+  .check ul { margin: 6px 0 0; padding-left: 18px; color: #ddd3ce; font-size: 13px; }
+  .check ul li::marker { color: var(--orange); }
+  .fixes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .fixes .pill { min-height: 32px; padding: 0 14px; font-size: 12px; }
+  #report-text { display: block; width: 100%; height: 180px; margin-top: 16px; padding: 12px; resize: vertical; border: 1px solid var(--line); border-radius: 14px; background: #0b0908; color: #e8ded9; font: 11px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+  .sheet-foot { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); }
+  .sheet-foot .pill { min-height: 38px; font-size: 13px; }
+  #copy-report { margin-left: auto; }
+
   @media (max-width: 700px) {
     body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 46% 54%; }
     #stage { order: -1; }
@@ -176,6 +207,7 @@
       <h1>GPS Spoof</h1>
       <div id="summary">подключаюсь…</div>
     </div>
+    <button class="pill pill-line" id="open-check" type="button">Проверить</button>
   </header>
 
   <div class="scroll">
@@ -238,9 +270,28 @@
       <div id="err" role="alert"></div>
     </div>
     <button class="pill pill-line" id="copy" type="button" hidden>Копировать</button>
+    <button class="pill pill-line" id="help-now" type="button" hidden>Что делать?</button>
   </div>
   <button class="float" id="theme" type="button">Светлая карта</button>
 </main>
+
+<dialog id="checkup" aria-labelledby="check-title">
+  <div class="sheet-head">
+    <div>
+      <h2 id="check-title">Проверка и починка</h2>
+      <div id="check-note" aria-live="polite"></div>
+    </div>
+    <button id="close-check" type="button" aria-label="Закрыть">×</button>
+  </div>
+  <div class="sheet-body">
+    <div id="check-list"></div>
+    <textarea id="report-text" readonly hidden aria-label="Текст отчёта"></textarea>
+  </div>
+  <div class="sheet-foot">
+    <button class="pill pill-line" id="recheck" type="button">Проверить снова</button>
+    <button class="pill pill-orange" id="copy-report" type="button">Скопировать отчёт</button>
+  </div>
+</dialog>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
@@ -415,6 +466,7 @@ function renderControls() {
     button.setAttribute("aria-pressed", String(here));
   }
   $("copy").hidden = !loc;
+  $("help-now").hidden = !(!last.devices.length || chosen().some((d) => !d.connected));
   $("place").textContent = (loc && placeNames.get(fmt(loc))) || "";
   $("clear").classList.toggle("active", !!(last.pending || chosen().some((d) => d.location)));
 }
@@ -630,6 +682,113 @@ function setLightMap(light) {
 }
 $("theme").addEventListener("click", () => setLightMap(!$("map").classList.contains("light")));
 try { setLightMap(localStorage.getItem("gps-light-map") === "1"); } catch {}
+
+// ---------- проверка «почему не работает» ----------
+const WAITING = {
+  tunnel: "Компьютер спросит пароль администратора…",
+  pair: "Посмотрите на телефон: нажмите «Доверять» и введите код-пароль…",
+  mount: "Готовлю iPhone: это может занять пару минут…",
+};
+let checking = false;
+
+function checkItem(entry, udid) {
+  const row = el("li", undefined, `check ${entry.status}`);
+  const mark = el("span", { ok: "✓", warn: "!", fail: "×" }[entry.status], "mark");
+  mark.setAttribute("role", "img");
+  mark.setAttribute("aria-label", { ok: "в порядке", warn: "внимание", fail: "ошибка" }[entry.status]);
+  const body = el("div");
+  body.append(el("b", entry.title), el("p", entry.detail));
+  if (entry.steps.length) {
+    const steps = el("ul");
+    steps.append(...entry.steps.map((step) => el("li", step)));
+    body.append(steps);
+  }
+  if (entry.fixes.length) {
+    const actions = el("div", undefined, "fixes");
+    actions.append(...entry.fixes.map((fix, index) => {
+      const button = el("button", fix.label, `pill ${index ? "pill-line" : "pill-orange"}`);
+      button.type = "button";
+      button.addEventListener("click", () => applyFix(fix.id, udid));
+      return button;
+    }));
+    body.append(actions);
+  }
+  row.append(mark, body);
+  return row;
+}
+
+function setChecking(on) {
+  checking = on;
+  for (const button of $("checkup").querySelectorAll(".fixes button, #recheck, #copy-report")) button.disabled = on;
+}
+
+async function runCheck(note = "") {
+  if (checking) return;
+  setChecking(true);
+  $("check-note").textContent = note || "Проверяю, это занимает несколько секунд…";
+  try {
+    const result = await api("/api/check", {});
+    $("check-list").replaceChildren(...result.groups.map((group) => {
+      const section = el("section");
+      const list = el("ul", undefined, "checks");
+      list.append(...group.items.map((entry) => checkItem(entry, group.udid)));
+      section.append(el("h3", group.title), list);
+      return section;
+    }));
+    const verdict = result.failed ? `Найдено проблем: ${result.failed}. Начните с первой красной.`
+      : result.warnings ? "Основное в порядке, но есть замечания." : "Всё в порядке.";
+    $("check-note").textContent = note ? `${note}\n${verdict}` : verdict;
+  } catch (e) {
+    $("check-note").textContent = e.message;
+  } finally {
+    setChecking(false);
+  }
+}
+
+async function applyFix(action, udid) {
+  if (checking) return;
+  setChecking(true);
+  $("check-note").textContent = WAITING[action] || "Выполняю…";
+  let note;
+  try { note = (await api("/api/fix", { action, udid })).message; }
+  catch (e) { note = `Не получилось: ${e.message}`; }
+  setChecking(false);
+  await runCheck(note);
+  refresh();
+}
+
+function openCheck() {
+  $("report-text").hidden = true;
+  $("checkup").showModal();
+  runCheck();
+}
+
+$("open-check").addEventListener("click", openCheck);
+$("help-now").addEventListener("click", openCheck);
+$("close-check").addEventListener("click", () => $("checkup").close());
+$("recheck").addEventListener("click", () => { $("report-text").hidden = true; runCheck(); });
+$("copy-report").addEventListener("click", async () => {
+  if (checking) return;
+  setChecking(true);
+  $("check-note").textContent = "Собираю отчёт…";
+  try {
+    const area = $("report-text");
+    area.value = (await api("/api/report", {})).text;
+    area.hidden = false;
+    area.scrollIntoView({ block: "nearest" });
+    try {
+      await navigator.clipboard.writeText(area.value);
+      $("check-note").textContent = "Отчёт скопирован. Имя телефона, номера и координаты убраны. Посмотрите текст перед отправкой.";
+    } catch {
+      area.focus(); area.select();
+      $("check-note").textContent = "Отчёт ниже: выделен, скопируйте его сами (Cmd+C или Ctrl+C).";
+    }
+  } catch (e) {
+    $("check-note").textContent = e.message;
+  } finally {
+    setChecking(false);
+  }
+});
 
 for (const tab of document.querySelectorAll(".tabs button")) {
   tab.addEventListener("click", () => {

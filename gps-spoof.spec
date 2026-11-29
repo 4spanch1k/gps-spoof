@@ -15,7 +15,8 @@ for package in ("pymobiledevice3", "pytun_pmd3", "developer_disk_image"):
     datas += package_datas
     binaries += package_binaries
     hiddenimports += package_imports
-datas += copy_metadata("pymobiledevice3")
+# часть зависимостей спрашивает свою версию при импорте (apple_compress): берём метаданные всех
+datas += copy_metadata("pymobiledevice3", recursive=True)
 
 a = Analysis(
     ["app.py"],
@@ -38,6 +39,8 @@ if sys.platform == "darwin":
         version=VERSION,
         info_plist={
             "NSHighResolutionCapable": True,
+            # интерфейсу нужен WebKit из macOS 12.3 и новее
+            "LSMinimumSystemVersion": "12.3",
             "NSLocalNetworkUsageDescription": "Нужно, чтобы находить ваши iPhone и iPad в локальной сети.",
             "NSBonjourServices": ["_apple-mobdev2._tcp", "_remotepairing._tcp", "_remoted._tcp"],
             "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},

@@ -73,6 +73,11 @@ system password prompt. Links and coordinates are parsed locally. An address sea
 [Nominatim](https://nominatim.openstreetmap.org) (OpenStreetMap) with the approximate visible map area, only
 when you press the search button.
 
+If something does not work, press **«Проверить»** (Check): it goes through the tunnel, `adb`, trust, Developer Mode,
+the location service and Wi-Fi, and offers fix buttons. **«Скопировать отчёт»** copies a report with device names,
+identifiers, coordinates, addresses and the user name removed. The log is kept in `~/Library/Logs/GPS Spoof/`
+(Windows: `%LOCALAPPDATA%\GPS Spoof\Logs\`).
+
 ```bash
 .venv/bin/python app.py
 ```

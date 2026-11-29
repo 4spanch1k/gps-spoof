@@ -1,5 +1,8 @@
-// Ссылки на сборки. Пока обе null, вместо кнопок скачивания показывается «скоро».
-const DOWNLOADS = { macOS: null, Windows: null };
+// Ссылки на сборки из открытого репозитория с выпусками. null: для этой системы показывается «скоро».
+const DOWNLOADS = {
+  macOS: "https://github.com/4spanch1k/gps-spoof-app/releases/download/v0.1.0/GPS-Spoof-0.1.0-mac-arm64.dmg",
+  Windows: null,
+};
 
 const CITIES = [
   { name: "Алматы", lat: 43.238949, lon: 76.889709 },
@@ -12,18 +15,19 @@ const CITIES = [
 const $ = (selector) => document.querySelector(selector);
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const ready = Object.entries(DOWNLOADS).filter(([, url]) => url);
-if (ready.length) {
-  $("#downloads").replaceChildren(...ready.map(([system, url]) => {
-    const link = document.createElement("a");
-    link.className = "pill pill-light";
-    link.href = url;
+if (Object.values(DOWNLOADS).some(Boolean)) {
+  $("#downloads").replaceChildren(...Object.entries(DOWNLOADS).map(([system, url]) => {
+    const button = document.createElement(url ? "a" : "span");
+    button.className = url ? "pill pill-light" : "pill pill-glass";
+    if (url) button.href = url;
+    else button.setAttribute("aria-disabled", "true");
     const arrow = document.createElement("span");
     arrow.className = "arrow";
     arrow.setAttribute("aria-hidden", "true");
     arrow.textContent = "↓";
-    link.append(`Скачать для ${system} `, arrow);
-    return link;
+    if (url) button.append(`Скачать для ${system} `, arrow);
+    else button.textContent = `${system}: скоро`;
+    return button;
   }));
 }
 

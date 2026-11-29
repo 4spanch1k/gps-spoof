@@ -1,5 +1,7 @@
 # окружение и кэш Python
 .venv/
+.venv-build/
+.python-build/
 __pycache__/
 *.py[cod]
 

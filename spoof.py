@@ -38,6 +38,7 @@ if __name__ == "__main__":
 
 import argparse
 import asyncio
+import concurrent.futures
 import contextlib
 import json
 import math
@@ -48,7 +49,9 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import android
+import diagnose
 import geo
+import journal
 import tunnel
 
 try:
@@ -75,6 +78,10 @@ MAP_FILE = HERE / "map.html"
 _PMD3_PATH = str(Path(sys.executable).parent / "pymobiledevice3")
 PMD3 = subprocess.list2cmdline([_PMD3_PATH]) if IS_WINDOWS else shlex.quote(_PMD3_PATH)
 TUNNELD_URL = "http://{}:{}".format(*TUNNELD_DEFAULT_ADDRESS)
+# пределы ожидания: соединение с пропавшим из сети телефоном само по себе «висит» больше минуты
+OPEN_TIMEOUT = 20.0
+COMMAND_TIMEOUT = 15.0
+CLOSE_TIMEOUT = 5.0
 TUNNELD_CMD = f"{PMD3} remote tunneld --wifi" if IS_WINDOWS else f"sudo {PMD3} remote tunneld --wifi"
 TUNNEL_WHERE = (
     "ОТДЕЛЬНОЕ окно PowerShell «от имени администратора»" if IS_WINDOWS
@@ -148,7 +155,9 @@ def explain(e: BaseException) -> str:
     if isinstance(e, (pmd_exc.InvalidServiceError, pmd_exc.NotMountedError)):
         return HINT_MOUNT
     if isinstance(e, pmd_exc.ConnectionTerminatedError):
-        return "Соединение с iPhone оборвалось (отключили кабель или телефон заблокировался?). Повторите команду."
+        return "Связь с iPhone оборвалась: он ушёл из этой Wi-Fi сети, отключили кабель или телефон уснул."
+    if isinstance(e, TimeoutError):
+        return "Телефон не отвечает. Проверьте, что он в той же сети (или подключён кабелем) и разблокирован."
     return f"{type(e).__name__}: {e}"
 
 
@@ -233,7 +242,8 @@ class Spoofer:
     refresh = 15.0  # как часто `set` повторяет точку, сек
     tick = 3.0  # как часто serve проверяет связь, сек
     heartbeat = 3  # раз в сколько проверок повторять точку
-    offline_hint = "iPhone не на связи: его нет в туннеле. Разблокируйте телефон и подождите."
+    offline_hint = ("iPhone не на связи: его нет в туннеле. Проверьте, что он в той же Wi-Fi сети "
+                    "(или подключён кабелем) и разблокирован.")
 
     def __init__(self, udid: str | None = None):
         self.wanted_udid = udid
@@ -262,7 +272,7 @@ class Spoofer:
         try:
             await self._open(stack)
         except BaseException:
-            await stack.aclose()
+            await dispose(stack)
             raise
         self._stack = stack
         self.connected = True
@@ -283,7 +293,10 @@ class Spoofer:
             return False
         udid = udids[0]
         print("Подключаюсь к iPhone через туннель…")
-        rsd = await get_tunneld_device_by_udid(udid)
+        try:
+            rsd = await get_tunneld_device_by_udid(udid)
+        except IndexError:  # туннель помнит телефон, а подключиться к нему библиотека не смогла
+            raise UserError(self.offline_hint)
         if rsd is None:
             return False
         stack.push_async_callback(rsd.close)
@@ -353,12 +366,25 @@ class Spoofer:
         self.current = None  # соединение закрыто: iOS сама сняла подмену
         if self._stack is not None:
             stack, self._stack = self._stack, None
-            with contextlib.suppress(Exception):
-                await stack.aclose()
+            await dispose(stack)
 
     async def reopen(self) -> None:
         await self.close()
         await self.open()
+
+    async def reconnect(self) -> None:
+        """Открыть соединение заново по просьбе пользователя и вернуть нужную точку.
+        Не бросает исключений: неудача остаётся в last_error."""
+        async with self._lock:
+            await self.close()
+            if self.desired is not None:
+                return await self._sync()
+            try:
+                async with asyncio.timeout(OPEN_TIMEOUT):
+                    await self.open()
+                self.last_error = ""
+            except Exception as e:
+                self.last_error = explain(e)
 
     # --- режим serve: помним желаемую точку и сами чиним связь ---
 
@@ -380,13 +406,14 @@ class Spoofer:
                 if not self.connected:
                     if not await self._reachable():
                         raise UserError(self.offline_hint)
-                    await self.open()
-                if self.desired is not None:
-                    await self._sim.set(*self.desired)
-                    self.current = self.desired
-                else:
-                    await self._sim.clear()
-                    self.current = None
+                    async with asyncio.timeout(OPEN_TIMEOUT):
+                        await self.open()
+                async with asyncio.timeout(COMMAND_TIMEOUT):
+                    if self.desired is not None:
+                        await self._sim.set(*self.desired)
+                    else:
+                        await self._sim.clear()
+                self.current = self.desired
                 self.last_error = ""
                 return
             except Exception as e:
@@ -397,7 +424,8 @@ class Spoofer:
         if not await asyncio.to_thread(tunneld_running):
             return False
         try:
-            tunnels = await get_tunneld_tunnels()
+            async with asyncio.timeout(COMMAND_TIMEOUT):
+                tunnels = await get_tunneld_tunnels()
         except Exception:
             return False
         return any(t and (not self.wanted_udid or u == self.wanted_udid) for u, t in tunnels.items())
@@ -414,6 +442,7 @@ class Spoofer:
                     if self.connected:
                         if not await self._reachable():
                             print(f"\n{self.label}: связь потеряна. Жду возвращения…")
+                            self.last_error = self.offline_hint
                             await self.close()
                             continue
                         beat += 1
@@ -476,6 +505,13 @@ class AndroidSpoofer(Spoofer):
 
 def make_spoofer(udid: str | None) -> Spoofer:
     return AndroidSpoofer(udid) if udid and udid.startswith(android.PREFIX) else Spoofer(udid)
+
+
+async def dispose(stack: contextlib.AsyncExitStack) -> None:
+    """Закрыть соединение, не застревая на уже мёртвом."""
+    with contextlib.suppress(Exception):
+        async with asyncio.timeout(CLOSE_TIMEOUT):
+            await stack.aclose()
 
 
 async def hold(message: str) -> None:
@@ -674,6 +710,7 @@ class Fleet:
         return any(w == udid or (w and w in name) for w in self.wanted)
 
     async def add(self, info: dict) -> None:
+        journal.remember(info["udid"], info.get("name"))  # в журнал и отчёт это не попадёт
         sp = make_spoofer(info["udid"])
         sp.info = dict(info)
         sp.desired, self.pending = self.pending, None
@@ -1082,8 +1119,32 @@ async def cmd_status(args) -> None:
 def make_handler(fleet: Fleet, loop: asyncio.AbstractEventLoop, port: int):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
-    def run(coro):
-        return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=30)
+    def run(coro, timeout: float = 30):
+        future = asyncio.run_coroutine_threadsafe(coro, loop)
+        try:
+            return future.result(timeout=timeout)
+        except concurrent.futures.TimeoutError:
+            future.cancel()
+            raise UserError("Телефон не ответил вовремя. Разблокируйте его и повторите.")
+
+    core = sys.modules[__name__]  # этот модуль, даже если он запущен как программа
+
+    def fix(action, udid) -> str:
+        if action not in diagnose.FIXES or not (udid is None or isinstance(udid, str)):
+            raise UserError("Неизвестное действие.")
+        if udid is not None and udid not in fleet.devices and udid not in run(find_devices()):
+            raise UserError("Этого телефона сейчас нет.")
+        try:
+            if action == "tunnel":
+                start_tunnel()
+                message = "Туннель включён."
+            else:
+                message = run(diagnose.run_fix(core, fleet, action, udid), 120)
+        except Exception as e:
+            print(f"Действие «{diagnose.FIXES[action]}» не удалось: {explain(e)}")
+            raise UserError(explain(e)) from e
+        print(f"Действие «{diagnose.FIXES[action]}»: {message}")
+        return message
 
     def tunnel_state() -> dict:
         return {"running": tunneld_running(), "can_start": tunnel.can_start()}
@@ -1146,6 +1207,13 @@ def make_handler(fleet: Fleet, loop: asyncio.AbstractEventLoop, port: int):
                     return self._json(200, {"ok": True, "tunnel": start_tunnel()})
                 if self.path == "/api/search":
                     return self._json(200, {"results": geo.search(data.get("q", ""), data.get("view"))})
+                if self.path == "/api/check":
+                    return self._json(200, run(diagnose.check(core, fleet), 60))
+                if self.path == "/api/fix":
+                    return self._json(200, {"message": fix(data.get("action"), data.get("udid"))})
+                if self.path == "/api/report":
+                    checks = run(diagnose.check(core, fleet), 60)
+                    return self._json(200, {"text": journal.report(checks, diagnose.VERSION)})
                 devices = data.get("devices")
                 if devices is not None and not (isinstance(devices, list) and all(isinstance(d, str) for d in devices)):
                     return self._json(400, {"error": "devices должен быть списком UDID."})
@@ -1158,8 +1226,10 @@ def make_handler(fleet: Fleet, loop: asyncio.AbstractEventLoop, port: int):
                     run(fleet.clear(devices))
                     return self._json(200, {"ok": True, **fleet.state()})
                 return self._json(404, {"error": "not found"})
-            except (KeyError, ValueError, TypeError, AttributeError):
-                return self._json(400, {"error": "Нужны числа lat и lon."})
+            except (KeyError, ValueError, TypeError, AttributeError) as e:
+                if self.path == "/api/set":
+                    return self._json(400, {"error": "Нужны числа lat и lon."})
+                return self._json(400, {"error": f"Не получилось разобрать запрос: {e}"})
             except (UserError, tunnel.TunnelError, geo.SearchError) as e:
                 return self._json(400, {"error": str(e)})
             except Exception as e:
@@ -1201,6 +1271,7 @@ async def serve_map(device: list[str] | None, port: int, wait, on_ready=None) ->
 
 
 async def cmd_serve(args) -> None:
+    journal.install()
     opened: list[str] = []
 
     def ready(url: str) -> None:
