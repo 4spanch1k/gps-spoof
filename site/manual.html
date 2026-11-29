@@ -25,7 +25,8 @@
 </nav>
 
 <main>
-  <header class="m-hero">
+  <header class="banner m-hero">
+    <div class="banner-art" data-src="img/manual-hero.jpg" data-fallback="img/valley.jpg" data-brightness="-28" role="img" aria-label="Пустынный пейзаж"></div>
     <div class="wrap">
       <h1>Как это<br><em>работает</em></h1>
       <p>Что происходит между кликом по карте и новой точкой на телефоне.</p>
@@ -143,12 +144,12 @@ cmd location providers set-test-provider-location gps \
     <span class="ch-num"><span class="hash">#</span>07</span>
     <h2>Из чего это собрано</h2>
     <dl class="stack">
-      <div><dt>Python 3.11+</dt><dd>логика и локальный сервер</dd></div>
-      <div><dt><a href="https://github.com/doronz88/pymobiledevice3">pymobiledevice3</a></dt><dd>iPhone и iPad</dd></div>
-      <div><dt>adb</dt><dd>Android</dd></div>
-      <div><dt>Leaflet и OpenStreetMap</dt><dd>карта</dd></div>
-      <div><dt>pywebview</dt><dd>окно программы</dd></div>
-      <div><dt>PyInstaller</dt><dd>сборка приложения</dd></div>
+      <div class="i-python"><dt>Python 3.11+</dt><dd>логика и локальный сервер</dd></div>
+      <div class="i-apple"><dt><a href="https://github.com/doronz88/pymobiledevice3">pymobiledevice3</a></dt><dd>iPhone и iPad</dd></div>
+      <div class="i-android"><dt>adb</dt><dd>Android</dd></div>
+      <div class="i-map"><dt>Leaflet и OpenStreetMap</dt><dd>карта</dd></div>
+      <div class="i-window"><dt>pywebview</dt><dd>окно программы</dd></div>
+      <div class="i-build"><dt>PyInstaller</dt><dd>сборка приложения</dd></div>
     </dl>
   </section>
 
@@ -163,7 +164,7 @@ cmd location providers set-test-provider-location gps \
         <li>На Android точка остаётся после обрыва: уберите её командой <code>clear</code> или перезагрузкой.</li>
         <li>Проверено на iPhone 13 с iOS 26. Android и Windows на настоящих устройствах не проверялись.</li>
       </ul>
-      <p class="aside">Только для тестирования на своих устройствах. Подмена геолокации может нарушать правила сервисов и законы.</p>
+      <p class="aside">Используйте на своё усмотрение: мы не несём ответственности за ваши действия и их последствия. Подмена геолокации может нарушать правила сервисов и законы.</p>
     </div>
   </section>
 </main>
@@ -174,13 +175,10 @@ cmd location providers set-test-provider-location gps \
     <div class="downloads">
       <a class="pill pill-light" href="index.html#demo">Открыть демо <span class="arrow" aria-hidden="true">→</span></a>
     </div>
-    <div class="footer-line">
-      <span>Для тестирования на своих устройствах. Соблюдайте правила сервисов и законы.</span>
-      <span>GPL-3.0 · 3D: <a href="https://github.com/realvjy/3Dicons">3dicons</a> · фото: <a href="https://unsplash.com/license">Unsplash</a></span>
-    </div>
   </div>
 </footer>
 
 <script src="pills.js"></script>
+<script src="ascii.js"></script>
 </body>
 </html>

@@ -16,5 +16,7 @@ dist/
 *.local.gpx
 presets.local.json
 
-# чужое изображение для баннера: только локально, пока нет прав на публикацию
+# чужие изображения для баннеров: только локально, пока нет прав на публикацию
 site/img/hero.jpg
+site/img/manual-hero.jpg
+site/img/card-*.jpg

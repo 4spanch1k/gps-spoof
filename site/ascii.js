@@ -87,11 +87,12 @@
   function grade(context, w, h) {
     const frame = context.getImageData(0, 0, context.canvas.width, context.canvas.height);
     const d = frame.data;
+    const brightness = Number(art.dataset.brightness ?? PARAMS.brightness);
     const contrast = PARAMS.contrast / 100, saturation = PARAMS.saturation / 100, gray = PARAMS.grayscale / 100;
     for (let i = 0; i < d.length; i += 4) {
-      let r = (d[i] + PARAMS.brightness - 128) * contrast + 128;
-      let g = (d[i + 1] + PARAMS.brightness - 128) * contrast + 128;
-      let b = (d[i + 2] + PARAMS.brightness - 128) * contrast + 128;
+      let r = (d[i] + brightness - 128) * contrast + 128;
+      let g = (d[i + 1] + brightness - 128) * contrast + 128;
+      let b = (d[i + 2] + brightness - 128) * contrast + 128;
       const l = 0.299 * r + 0.587 * g + 0.114 * b;
       const keep = saturation * (1 - gray);
       d[i] = l + (r - l) * keep;
@@ -228,8 +229,9 @@
     effects(context, w, h, ratio);
   }
 
-  load("img/hero.jpg")
-    .catch(() => load("img/desert.jpg"))
+  // другая страница может задать свои картинки: data-src и data-fallback
+  load(art.dataset.src || "img/hero.jpg")
+    .catch(() => load(art.dataset.fallback || "img/desert.jpg"))
     .then((image) => {
       render(image);
       art.append(canvas);

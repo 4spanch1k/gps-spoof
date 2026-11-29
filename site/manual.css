@@ -1,15 +1,10 @@
 /* страница «Как это работает»; цвета, кнопки и подвал — из styles.css */
 
-.m-hero {
-  position: relative; display: flex; align-items: flex-end; min-height: clamp(420px, 46vw, 680px); padding-block: 120px 40px;
-  background: linear-gradient(0deg, var(--ink) 0 6px, rgb(18 15 14 / .35) 38%, transparent 62%),
-    linear-gradient(90deg, rgb(18 8 4 / .62) 0%, transparent 60%),
-    linear-gradient(180deg, rgb(18 8 4 / .55) 0%, transparent 28%),
-    url("img/valley.jpg") center 62% / cover no-repeat;
-}
-.m-hero::after { content: ""; position: absolute; inset: auto 0 -2px; height: 4px; background: var(--ink); }
-.m-hero h1 { font-size: clamp(48px, 9vw, 128px); line-height: .9; letter-spacing: -.045em; font-weight: 800; text-transform: uppercase; }
-.m-hero p { margin-top: 18px; max-width: 34ch; font-size: clamp(17px, 2vw, 24px); font-weight: 600; line-height: 1.3; text-wrap: balance; }
+/* шапка — такой же ASCII-баннер 16:9, как на главной (ascii.js) */
+.m-hero .banner-art { background-image: url("img/manual-hero.jpg"), url("img/valley.jpg"); }
+.m-hero .wrap { position: absolute; z-index: 1; inset: auto 0 9cqi; }
+.m-hero h1 { font-size: 9.4cqi; }
+.m-hero p { margin-top: 2cqi; max-width: 30ch; }
 
 /* ---------- путь точки ---------- */
 .m-path { padding-top: 28px; }
@@ -22,6 +17,11 @@
 
 /* ---------- главы: картинка и текст, стороны чередуются ---------- */
 .chapter { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; column-gap: clamp(28px, 5vw, 72px); scroll-margin-top: 0; }
+.card-art {
+  display: grid; place-items: center; overflow: hidden; border-radius: 28px; border: 1px solid rgb(255 255 255 / .07);
+  background: radial-gradient(72% 66% at 50% 44%, #7a3014 0%, #3a1d13 52%, var(--surface) 100%);
+}
+.card-art img { width: 76%; height: auto; filter: drop-shadow(0 22px 26px rgb(0 0 0 / .5)); }
 .ch-art { position: sticky; top: 24px; aspect-ratio: 1; }
 .chapter:nth-of-type(odd) .ch-art { order: 2; }
 .chapter:nth-of-type(odd) { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
@@ -54,8 +54,17 @@ pre code { padding: 0; background: none; color: #f1e6df; overflow-wrap: normal; 
 /* ---------- технологии ---------- */
 .m-stack { text-align: center; }
 .stack { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 32px 0 0; text-align: left; }
-.stack div { padding: 20px; border-radius: var(--radius); border: 1px solid rgb(255 255 255 / .08); background: radial-gradient(120% 120% at 100% 100%, #5a2414 0%, #2a1a15 40%, var(--surface) 80%); }
-.stack dt { font-weight: 800; font-size: 18px; overflow-wrap: anywhere; }
+.stack div { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 128px; padding: 20px 104px 20px 22px; border-radius: var(--radius); border: 1px solid rgb(255 255 255 / .08); background: radial-gradient(90% 150% at 100% 50%, rgb(255 109 41 / .5) 0%, rgb(122 47 23 / .38) 32%, transparent 66%), var(--ink); }
+/* логотип на светлой плитке */
+.stack div::after { content: ""; position: absolute; right: 16px; top: 50%; width: 72px; height: 72px; translate: 0 -50%; border-radius: 20px; background: var(--logo) center / 46px 46px no-repeat #f6f0ec; box-shadow: 0 12px 22px rgb(0 0 0 / .4); }
+.i-python { --logo: url("img/logos/python.svg"); }
+.i-apple { --logo: url("img/logos/apple.svg"); }
+.i-android { --logo: url("img/logos/android.svg"); }
+.i-map { --logo: url("img/logos/leaflet.svg"); }
+.i-window { --logo: url("img/logos/pywebview.png"); }
+.i-build { --logo: url("img/logos/pyinstaller.png"); }
+.stack dt { font-weight: 800; font-size: 18px; }
+.i-apple dt { white-space: nowrap; font-size: clamp(15px, 3.1vw, 18px); }  /* длинное имя — в одну строку */
 .stack dt a { color: var(--white); }
 .stack dd { margin: 8px 0 0; font-size: 14px; }
 
@@ -66,11 +75,16 @@ pre code { padding: 0; background: none; color: #f1e6df; overflow-wrap: normal; 
 }
 
 @media (max-width: 760px) {
-  .m-hero { min-height: 420px; }
+  .m-hero .wrap { position: relative; inset: auto; margin-top: -20px; }
+  .m-hero h1 { font-size: 48px; }
+  .m-hero p { margin-top: 14px; }
   .chapter, .chapter:nth-of-type(odd) { grid-template-columns: minmax(0, 1fr); }
   .ch-art, .chapter:nth-of-type(odd) .ch-art { position: static; order: 0; aspect-ratio: 4 / 3; margin-bottom: 24px; }
   .steps { order: 0; margin-top: 24px; }
   .ch-body .lead { font-size: 17px; }
+  .stack div { padding-right: 86px; }
+  .stack div::after { width: 60px; height: 60px; right: 14px; border-radius: 16px; background-size: 38px 38px; }
+  .card-art img { width: 64%; }
   pre { font-size: 12px; padding: 14px; white-space: pre-wrap; }
   pre code { overflow-wrap: anywhere; }
   .flow img { width: 92px; height: 92px; }
@@ -78,4 +92,5 @@ pre code { padding: 0; background: none; color: #f1e6df; overflow-wrap: normal; 
 
 @media (max-width: 520px) {
   .steps, .stack { grid-template-columns: 1fr; }
+  .i-apple dt { font-size: 18px; }
 }

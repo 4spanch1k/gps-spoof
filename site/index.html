@@ -68,22 +68,49 @@
     </div>
   </section>
 
-  <section class="wrap cards">
-    <figure class="card">
-      <div class="card-art"><img src="img/art/pin.webp" alt="" loading="lazy" width="400" height="400"></div>
-      <span class="num">01</span>
-      <figcaption>Точка за один клик</figcaption>
-    </figure>
-    <figure class="card">
-      <div class="card-art"><img src="img/art/compass.webp" alt="" loading="lazy" width="400" height="400"></div>
-      <span class="num">02</span>
-      <figcaption>Движение по маршруту</figcaption>
-    </figure>
-    <figure class="card">
-      <div class="card-art card-art-pair"><img src="img/art/phone.webp" alt="" loading="lazy" width="400" height="400"><img src="img/art/phone.webp" alt="" loading="lazy" width="400" height="400"></div>
-      <span class="num">03</span>
-      <figcaption>Несколько телефонов сразу</figcaption>
-    </figure>
+  <section class="wrap features" aria-labelledby="features-title">
+    <h2 id="features-title">Что он <em>умеет</em></h2>
+    <div class="bento">
+      <article class="feat feat-point">
+        <div class="feat-scene" aria-hidden="true">
+          <img class="art-3d" src="img/art/pin.webp" alt="" loading="lazy" width="400" height="400">
+          <span class="city city-1"><b>Алматы</b>43.23895, 76.88971</span>
+          <span class="city city-2 on"><b>Дубай</b>25.20485, 55.27078</span>
+          <span class="city city-3"><b>Стамбул</b>41.00824, 28.97836</span>
+        </div>
+        <div class="feat-text">
+          <span class="num">01</span>
+          <h3>Точка за один клик</h3>
+          <p>Кликните по карте или выберите город. Телефон считает, что он там.</p>
+        </div>
+      </article>
+      <article class="feat feat-route">
+        <div class="feat-text">
+          <span class="num">02</span>
+          <h3>Движение по маршруту</h3>
+          <p>Дайте GPX-файл и скорость, и точка поедет сама.</p>
+          <ul class="tags">
+            <li>5 км/ч пешком</li>
+            <li>20 км/ч быстрее</li>
+            <li>по кругу</li>
+          </ul>
+        </div>
+        <div class="feat-art" aria-hidden="true"><img class="art-3d" src="img/art/route.webp" alt="" loading="lazy" width="560" height="501"></div>
+      </article>
+      <article class="feat feat-multi">
+        <div class="feat-text">
+          <span class="num">03</span>
+          <h3>Несколько телефонов сразу</h3>
+          <p>Отметьте, кому менять точку: одному или всем вместе.</p>
+          <ul class="tags tags-check">
+            <li>iPhone</li>
+            <li>iPad</li>
+            <li>Android <small>бета</small></li>
+          </ul>
+        </div>
+        <div class="feat-art feat-art-pair" aria-hidden="true"><img class="art-3d" src="img/art/devices.webp" alt="" loading="lazy" width="560" height="516"><img class="art-3d" src="img/art/android.webp" alt="" loading="lazy" width="467" height="560"></div>
+      </article>
+    </div>
   </section>
 </main>
 
@@ -94,10 +121,6 @@
       <span class="pill pill-light" aria-disabled="true">Скоро для macOS и Windows <span class="arrow" aria-hidden="true">↓</span></span>
     </div>
     <p class="requirements">iPhone с iOS 17+ и Android 12+ (бета). Нужен компьютер: macOS или Windows (бета). Без джейлбрейка и root.</p>
-    <div class="footer-line">
-      <span>Для тестирования на своих устройствах. Соблюдайте правила сервисов и законы.</span>
-      <span><a href="manual.html">Как это работает</a> · GPL-3.0 · карта © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · 3D: <a href="https://github.com/realvjy/3Dicons">3dicons</a> · фото: <a href="https://unsplash.com/license">Unsplash</a></span>
-    </div>
   </div>
 </footer>
 
