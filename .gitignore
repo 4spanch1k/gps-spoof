@@ -1,0 +1,13 @@
+# окружение и кэш Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# локальное
+.DS_Store
+*.log
+.env
+
+# личные маршруты и точки: не публиковать случайно
+*.local.gpx
+presets.local.json

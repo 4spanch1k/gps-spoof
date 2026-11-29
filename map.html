@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPS на карте</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1c1c1e; --muted: #6b6b70; --line: #d9d9de;
+    --accent: #0a84ff; --accent-fg: #ffffff; --ok: #1f9d55; --warn: #b7791f; --err: #d33;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1c1c1e; --fg: #f2f2f7; --muted: #9a9aa0; --line: #3a3a3e; --accent: #4aa3ff; --accent-fg: #06121f; --ok: #46c27b; --warn: #e0a030; --err: #ff6b6b; }
+  }
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
+  #map { position: fixed; inset: 0; cursor: crosshair; }
+  #panel {
+    position: fixed; z-index: 1000; top: 12px; left: 56px; width: 290px; box-sizing: border-box;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px;
+    box-shadow: 0 4px 18px rgba(0,0,0,.18);
+  }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  #device { color: var(--muted); font-size: 12px; margin-bottom: 8px; min-height: 17px; }
+  #state { font-weight: 600; margin-bottom: 10px; }
+  #state.ok { color: var(--ok); } #state.warn { color: var(--warn); } #state.err { color: var(--err); }
+  .row { display: flex; gap: 6px; margin-bottom: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  button, input {
+    font: inherit; color: var(--fg); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
+  }
+  input { flex: 1; min-width: 0; width: 100%; box-sizing: border-box; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  #err { color: var(--err); font-size: 12px; white-space: pre-wrap; margin-top: 8px; }
+  #err:empty { display: none; }
+  @media (max-width: 480px) { #panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; } }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="panel">
+  <h1>GPS на карте</h1>
+  <div id="device">подключаюсь…</div>
+  <div id="state">—</div>
+
+  <div class="chips" id="presets"></div>
+
+  <form class="row" id="manual">
+    <input id="lat" inputmode="decimal" placeholder="широта" aria-label="Широта">
+    <input id="lon" inputmode="decimal" placeholder="долгота" aria-label="Долгота">
+  </form>
+  <div class="row">
+    <button class="primary" id="go" type="submit" form="manual">Поставить</button>
+    <button id="clear" type="button">Сбросить на реальную</button>
+  </div>
+  <div id="err" role="alert"></div>
+  <div class="hint">Клик по карте ставит локацию. Маркер можно перетащить. Если связь с iPhone оборвётся, точка восстановится сама.</div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const map = L.map("map", { worldCopyJump: true }).setView([43.2389, 76.8897], 5);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+}).addTo(map);
+
+let marker = null;
+let busy = false;      // идёт запрос пользователя: фоновое обновление его не перебивает
+let lastKey = "";      // какая точка сейчас нарисована маркером
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function show(state, cls) { const el = $("state"); el.textContent = state; el.className = cls || ""; }
+function fail(e) { $("err").textContent = e.message; show("Ошибка", "err"); }
+
+function place(lat, lon) {
+  if (!marker) {
+    marker = L.marker([lat, lon], { draggable: true }).addTo(map);
+    marker.on("dragend", () => { const p = marker.getLatLng(); setLocation(p.lat, p.lng); });
+  } else {
+    marker.setLatLng([lat, lon]);
+  }
+  $("lat").value = lat.toFixed(6);
+  $("lon").value = lon.toFixed(6);
+}
+
+// Показать состояние сервера: что хотим поставить, стоит ли, на связи ли iPhone.
+function render(st) {
+  const d = st.device || {};
+  $("device").textContent = d.name ? `${d.name} · iOS ${d.ios}${d.via ? " · " + d.via : ""}` : "iPhone пока не подключён";
+  const loc = st.location;
+  if (loc) {
+    const key = `${loc.lat},${loc.lon}`;
+    if (key !== lastKey) { place(loc.lat, loc.lon); lastKey = key; }
+  } else if (marker) {
+    marker.remove(); marker = null; lastKey = "";
+  }
+  const coords = loc ? `${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}` : "";
+  if (loc && st.applied) show(`Локация: ${coords}`, "ok");
+  else if (loc) show(`Жду iPhone… точку ${coords} поставлю, когда он вернётся`, "warn");
+  else if (!st.connected) show("iPhone не на связи", "warn");
+  else show("Реальная локация", "ok");
+  $("err").textContent = !st.connected && st.error ? st.error.split("\n")[0] : "";
+}
+
+async function setLocation(lat, lon, { fly = false } = {}) {
+  lon = Math.round((((lon + 540) % 360) - 180) * 1e7) / 1e7;   // карта может быть «размотана» за 180°
+  lat = Math.round(lat * 1e7) / 1e7;
+  $("err").textContent = "";
+  show("ставлю…");
+  busy = true;
+  try {
+    const st = await api("/api/set", { lat, lon });
+    lastKey = "";
+    render(st);
+    if (fly) map.flyTo([lat, lon], Math.max(map.getZoom(), 10));
+  } catch (e) { fail(e); } finally { busy = false; }
+}
+
+map.on("click", (e) => setLocation(e.latlng.lat, e.latlng.lng));
+
+$("manual").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const lat = parseFloat($("lat").value.replace(",", "."));
+  const lon = parseFloat($("lon").value.replace(",", "."));
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return fail(new Error("Введите числа: широта и долгота."));
+  setLocation(lat, lon, { fly: true });
+});
+
+$("clear").addEventListener("click", async () => {
+  $("err").textContent = "";
+  busy = true;
+  try { render(await api("/api/clear", {})); } catch (e) { fail(e); } finally { busy = false; }
+});
+
+async function refresh() {
+  if (busy) return;
+  try { render(await api("/api/state")); }
+  catch (e) { show("Нет связи с сервером карты", "err"); }
+}
+
+(async function init() {
+  try {
+    const st = await api("/api/state");
+    for (const p of Object.values(st.presets || {})) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = p.name;
+      b.addEventListener("click", () => setLocation(p.lat, p.lon, { fly: true }));
+      $("presets").appendChild(b);
+    }
+    render(st);
+    if (st.location) map.setView([st.location.lat, st.location.lon], 10);
+  } catch (e) { fail(e); }
+  setInterval(refresh, 3000);
+})();
+</script>
+</body>
+</html>

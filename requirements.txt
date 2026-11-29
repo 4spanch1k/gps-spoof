@@ -1,0 +1,2 @@
+pymobiledevice3>=11.49,<12
+defusedxml>=0.7

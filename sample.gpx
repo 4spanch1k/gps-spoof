@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="gps-spoof" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>Алматы: площадь Республики → Парк Горького</name>
+    <trkseg>
+      <trkpt lat="43.238949" lon="76.945465"/>
+      <trkpt lat="43.238500" lon="76.950200"/>
+      <trkpt lat="43.241000" lon="76.955000"/>
+      <trkpt lat="43.243300" lon="76.957900"/>
+    </trkseg>
+  </trk>
+</gpx>
