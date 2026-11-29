@@ -20,7 +20,8 @@
 <nav class="nav wrap">
   <a class="logo" href="#top"><img src="img/logo.png" alt="" width="40" height="40">GPS Spoof</a>
   <div class="nav-actions">
-    <a class="pill pill-glass" href="#demo">Демо</a>
+    <a class="pill pill-glass hide-mobile" href="#demo">Демо</a>
+    <a class="pill pill-glass" href="manual.html">Как работает</a>
     <a class="pill pill-light" href="#download">Скачать <span class="arrow" aria-hidden="true">→</span></a>
   </div>
 </nav>
@@ -35,10 +36,22 @@
         <a class="pill pill-orange" href="#demo">Попробовать <span class="arrow" aria-hidden="true">→</span></a>
       </div>
       <ul class="specs">
-        <li><b><i>#</i>01</b>iPhone и iPad</li>
-        <li><b><i>#</i>02</b>Android · бета</li>
-        <li><b><i>#</i>03</b>USB и Wi-Fi</li>
-        <li><b><i>#</i>04</b>Маршруты GPX</li>
+        <li>
+          <img src="img/art/devices.webp" alt="" width="112" height="112">
+          <span class="spec-text"><b><span class="hash">#</span>01</b>iPhone и iPad</span>
+        </li>
+        <li>
+          <img src="img/art/android.webp" alt="" width="112" height="112">
+          <span class="spec-text"><b><span class="hash">#</span>02</b>Android <span class="beta">бета</span></span>
+        </li>
+        <li>
+          <img src="img/art/connect.webp" alt="" width="112" height="112">
+          <span class="spec-text"><b><span class="hash">#</span>03</b>USB и Wi-Fi</span>
+        </li>
+        <li>
+          <img src="img/art/route.webp" alt="" width="112" height="112">
+          <span class="spec-text"><b><span class="hash">#</span>04</b>Маршруты GPX</span>
+        </li>
       </ul>
     </div>
   </header>
@@ -57,17 +70,17 @@
 
   <section class="wrap cards">
     <figure class="card">
-      <img src="img/art-point.svg" alt="" loading="lazy">
+      <div class="card-art"><img src="img/art/pin.webp" alt="" loading="lazy" width="400" height="400"></div>
       <span class="num">01</span>
       <figcaption>Точка за один клик</figcaption>
     </figure>
     <figure class="card">
-      <img src="img/art-route.svg" alt="" loading="lazy">
+      <div class="card-art"><img src="img/art/compass.webp" alt="" loading="lazy" width="400" height="400"></div>
       <span class="num">02</span>
       <figcaption>Движение по маршруту</figcaption>
     </figure>
     <figure class="card">
-      <img src="img/art-devices.svg" alt="" loading="lazy">
+      <div class="card-art card-art-pair"><img src="img/art/phone.webp" alt="" loading="lazy" width="400" height="400"><img src="img/art/phone.webp" alt="" loading="lazy" width="400" height="400"></div>
       <span class="num">03</span>
       <figcaption>Несколько телефонов сразу</figcaption>
     </figure>
@@ -83,7 +96,7 @@
     <p class="requirements">iPhone с iOS 17+ и Android 12+ (бета). Нужен компьютер: macOS или Windows (бета). Без джейлбрейка и root.</p>
     <div class="footer-line">
       <span>Для тестирования на своих устройствах. Соблюдайте правила сервисов и законы.</span>
-      <span>GPL-3.0 · карта © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></span>
+      <span><a href="manual.html">Как это работает</a> · GPL-3.0 · карта © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · 3D: <a href="https://github.com/realvjy/3Dicons">3dicons</a> · фото: <a href="https://unsplash.com/license">Unsplash</a></span>
     </div>
   </div>
 </footer>
@@ -92,6 +105,7 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="decrypt.js"></script>
 <script src="main.js"></script>
+<script src="pills.js"></script>
 <script src="ascii.js"></script>
 </body>
 </html>

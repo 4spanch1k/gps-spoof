@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Как работает GPS Spoof</title>
+<meta name="description" content="Что происходит между кликом по карте и новой точкой на телефоне: службы разработчика iOS, туннель, adb, маршруты GPX.">
+<meta name="theme-color" content="#120f0e">
+<link rel="icon" href="img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="img/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;800&display=swap">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+
+<nav class="nav wrap">
+  <a class="logo" href="index.html"><img src="img/logo.png" alt="" width="40" height="40">GPS Spoof</a>
+  <div class="nav-actions">
+    <a class="pill pill-glass" href="index.html">На главную</a>
+    <a class="pill pill-light" href="index.html#download">Скачать <span class="arrow" aria-hidden="true">→</span></a>
+  </div>
+</nav>
+
+<main>
+  <header class="m-hero">
+    <div class="wrap">
+      <h1>Как это<br><em>работает</em></h1>
+      <p>Что происходит между кликом по карте и новой точкой на телефоне.</p>
+    </div>
+  </header>
+
+  <section class="wrap m-path" aria-labelledby="path-title">
+    <h2 id="path-title" class="sr-only">Путь точки от карты до телефона</h2>
+    <ol class="flow">
+      <li><img src="img/art/pin.webp" alt="" width="400" height="400"><b>Клик по карте</b><span>Выбираете точку.</span></li>
+      <li><img src="img/art/computer.webp" alt="" width="400" height="400"><b>Программа</b><span>Принимает координаты.</span></li>
+      <li><img src="img/art/connect.webp" alt="" width="504" height="560"><b>Кабель или Wi-Fi</b><span>Передаёт их на телефон.</span></li>
+      <li><img src="img/art/phone.webp" alt="" width="400" height="400"><b>Телефон</b><span>Отдаёт приложениям новую точку.</span></li>
+    </ol>
+  </section>
+
+  <section class="wrap chapter" id="location">
+    <div class="ch-art card-art"><img src="img/art/compass.webp" alt="" loading="lazy" width="400" height="400"></div>
+    <div class="ch-body">
+      <span class="ch-num"><span class="hash">#</span>01</span>
+      <h2>Откуда телефон знает, где он</h2>
+      <p class="lead">Телефон вычисляет положение по спутникам, Wi-Fi и вышкам, а приложения получают готовые координаты от системной службы геолокации.</p>
+      <p>GPS Spoof меняет именно этот ответ штатными инструментами для разработчиков. Радиосигналы не подделываются, джейлбрейк и root не нужны.</p>
+    </div>
+  </section>
+
+  <section class="wrap chapter" id="ios">
+    <div class="ch-art card-art"><img src="img/art/devices.webp" alt="" loading="lazy" width="560" height="516"></div>
+    <div class="ch-body">
+      <span class="ch-num"><span class="hash">#</span>02</span>
+      <h2>iPhone и iPad: четыре замка</h2>
+      <p class="lead">На iOS 17 и новее должны открыться четыре уровня защиты.</p>
+    </div>
+    <ol class="steps">
+      <li>
+        <img src="img/art/key.webp" alt="" loading="lazy" width="400" height="400">
+        <h3>1. Доверие</h3>
+        <p>Кабель, кнопка «Доверять» и код-пароль. Телефон и компьютер обмениваются ключами.</p>
+      </li>
+      <li>
+        <img src="img/art/tools.webp" alt="" loading="lazy" width="400" height="400">
+        <h3>2. Режим разработчика</h3>
+        <p>Включается в настройках конфиденциальности. Без него служебные инструменты iOS закрыты.</p>
+      </li>
+      <li>
+        <img src="img/art/link.webp" alt="" loading="lazy" width="400" height="400">
+        <h3>3. Туннель</h3>
+        <p>Зашифрованное соединение, которое держит процесс <code>tunneld</code>. Ему нужен пароль администратора.</p>
+      </li>
+      <li>
+        <img src="img/art/pin.webp" alt="" loading="lazy" width="400" height="400">
+        <h3>4. Симуляция локации</h3>
+        <p>Служба разработчика принимает координаты. Соединение закрылось: iOS возвращает настоящие.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="wrap chapter" id="android">
+    <div class="ch-art card-art"><img src="img/art/android.webp" alt="" loading="lazy" width="467" height="560"></div>
+    <div class="ch-body">
+      <span class="ch-num"><span class="hash">#</span>03</span>
+      <h2>Android: тестовый источник позиции <span class="beta">бета</span></h2>
+      <p class="lead">Приложение на телефон не ставится: компьютер отдаёт команды через <strong>adb</strong>, когда включена «Отладка по USB».</p>
+      <p>На Android 12 и новее вместо настоящего GPS заводится тестовый источник:</p>
+      <pre><code>appops set com.android.shell android:mock_location allow
+cmd location providers add-test-provider gps
+cmd location providers set-test-provider-enabled gps true
+cmd location providers set-test-provider-location gps \
+    --location 43.2389000,76.8897000 --accuracy 5</code></pre>
+      <p>Точка повторяется каждые 1–2 секунды. При сбросе источник удаляется.</p>
+    </div>
+  </section>
+
+  <section class="wrap chapter" id="link">
+    <div class="ch-art card-art"><img src="img/art/wifi.webp" alt="" loading="lazy" width="400" height="400"></div>
+    <div class="ch-body">
+      <span class="ch-num"><span class="hash">#</span>04</span>
+      <h2>Кабель, Wi-Fi и обрывы</h2>
+      <ul class="list">
+        <li><strong>USB.</strong> Самый стабильный вариант.</li>
+        <li><strong>iPhone по Wi-Fi.</strong> Один раз включите по кабелю (<code>wifi-enable</code>), дальше телефон находится в сети через Bonjour.</li>
+        <li><strong>Android по Wi-Fi.</strong> «Отладка по Wi-Fi», затем <code>adb pair</code> и <code>adb connect</code>.</li>
+        <li><strong>Связь пропала.</strong> Карта запоминает точку и ставит её снова, когда телефон вернётся.</li>
+      </ul>
+      <p>На Mac туннель можно запускать автоматически службой <code>launchd</code>.</p>
+    </div>
+  </section>
+
+  <section class="wrap chapter" id="routes">
+    <div class="ch-art card-art"><img src="img/art/route.webp" alt="" loading="lazy" width="560" height="501"></div>
+    <div class="ch-body">
+      <span class="ch-num"><span class="hash">#</span>05</span>
+      <h2>Маршруты: из файла в движение</h2>
+      <p class="lead">Программа идёт по точкам из GPX-файла с заданной вами скоростью и каждую секунду ставит новую позицию.</p>
+      <pre><code>./spoof.py route sample.gpx --speed 20 --loop</code></pre>
+      <p>Маршрут запускается из терминала. Файл можно нарисовать на <a href="https://gpx.studio">gpx.studio</a>.</p>
+    </div>
+  </section>
+
+  <section class="wrap chapter" id="privacy">
+    <div class="ch-art card-art"><img src="img/art/shield.webp" alt="" loading="lazy" width="400" height="400"></div>
+    <div class="ch-body">
+      <span class="ch-num"><span class="hash">#</span>06</span>
+      <h2>Что остаётся на вашем компьютере</h2>
+      <p class="lead">Своего сервера в интернете и учётных записей у GPS Spoof нет.</p>
+      <ul class="list">
+        <li>Интерфейс доступен только с этого компьютера (<code>127.0.0.1</code>).</li>
+        <li>Запросы посторонних сайтов из браузера отклоняются.</li>
+        <li>Карта загружается из интернета, поэтому сервер карт видит, какой участок вы смотрите.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="wrap m-stack" id="stack">
+    <span class="ch-num"><span class="hash">#</span>07</span>
+    <h2>Из чего это собрано</h2>
+    <dl class="stack">
+      <div><dt>Python 3.11+</dt><dd>логика и локальный сервер</dd></div>
+      <div><dt><a href="https://github.com/doronz88/pymobiledevice3">pymobiledevice3</a></dt><dd>iPhone и iPad</dd></div>
+      <div><dt>adb</dt><dd>Android</dd></div>
+      <div><dt>Leaflet и OpenStreetMap</dt><dd>карта</dd></div>
+      <div><dt>pywebview</dt><dd>окно программы</dd></div>
+      <div><dt>PyInstaller</dt><dd>сборка приложения</dd></div>
+    </dl>
+  </section>
+
+  <section class="wrap chapter" id="limits">
+    <div class="ch-art card-art"><img src="img/art/bulb.webp" alt="" loading="lazy" width="400" height="400"></div>
+    <div class="ch-body">
+      <span class="ch-num"><span class="hash">#</span>08</span>
+      <h2>Где проходят границы</h2>
+      <ul class="list">
+        <li>Приложения могут распознать подмену или сверить город по IP и сети.</li>
+        <li>Для iOS 17+ компьютер должен оставаться на связи с телефоном.</li>
+        <li>На Android точка остаётся после обрыва: уберите её командой <code>clear</code> или перезагрузкой.</li>
+        <li>Проверено на iPhone 13 с iOS 26. Android и Windows на настоящих устройствах не проверялись.</li>
+      </ul>
+      <p class="aside">Только для тестирования на своих устройствах. Подмена геолокации может нарушать правила сервисов и законы.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <h2>Теперь<br><em>попробуйте.</em></h2>
+    <div class="downloads">
+      <a class="pill pill-light" href="index.html#demo">Открыть демо <span class="arrow" aria-hidden="true">→</span></a>
+    </div>
+    <div class="footer-line">
+      <span>Для тестирования на своих устройствах. Соблюдайте правила сервисов и законы.</span>
+      <span>GPL-3.0 · 3D: <a href="https://github.com/realvjy/3Dicons">3dicons</a> · фото: <a href="https://unsplash.com/license">Unsplash</a></span>
+    </div>
+  </div>
+</footer>
+
+<script src="pills.js"></script>
+</body>
+</html>

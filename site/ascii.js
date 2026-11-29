@@ -229,7 +229,7 @@
   }
 
   load("img/hero.jpg")
-    .catch(() => load("img/hero-art.svg"))
+    .catch(() => load("img/desert.jpg"))
     .then((image) => {
       render(image);
       art.append(canvas);

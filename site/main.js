@@ -27,14 +27,6 @@ if (ready.length) {
   }));
 }
 
-// Нажатие: держим эффект чуть дольше самого клика, чтобы его было видно и на телефоне.
-for (const button of document.querySelectorAll("a.pill")) {
-  button.addEventListener("click", () => {
-    button.classList.add("pressed");
-    setTimeout(() => { button.classList.remove("pressed"); button.blur(); }, 550);
-  });
-}
-
 // Расшифровка названия на баннере при открытии. Ширины букв измеряем уже с нужным шрифтом.
 const title = window.decrypt($(".banner h1"), { stagger: 80, startDelay: 250 });
 document.fonts.ready.then(title.play);

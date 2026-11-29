@@ -64,8 +64,8 @@ a.pill:active, a.pill.pressed { transform: scale(.95); }
 .banner { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; container-type: inline-size; }
 .banner-art {
   position: absolute; inset: 0;
-  /* hero.jpg — свой баннер; если файла нет, показывается наша иллюстрация */
-  background: url("img/hero.jpg") center / cover no-repeat, url("img/hero-art.svg") center / cover no-repeat;
+  /* hero.jpg — свой баннер; если файла нет, показывается фото пустыни */
+  background: url("img/hero.jpg") center / cover no-repeat, url("img/desert.jpg") center / cover no-repeat;
 }
 .banner-art.is-ascii { background: var(--ink); }
 .banner-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -86,11 +86,21 @@ a.pill:active, a.pill.pressed { transform: scale(.95); }
 .banner-side { display: flex; flex-direction: column; align-items: flex-start; gap: 1.6cqi; padding-bottom: .6cqi; }
 .banner p { font-size: max(15px, 2cqi); line-height: 1.3; font-weight: 600; text-wrap: balance; }
 .specs {
-  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; list-style: none;
-  margin: 2.6cqi 0 0; padding: 1.5cqi 0 0; border-top: 1px solid rgb(255 255 255 / .25); font-size: max(13px, 1.1cqi); font-weight: 600;
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: max(10px, 1cqi); list-style: none;
+  margin: 2.4cqi 0 0; padding: 0; font-size: max(13px, 1.1cqi); font-weight: 600; line-height: 1.35;
 }
-.specs b { display: block; font-size: .85em; margin-bottom: 4px; }
-.specs i { font-style: normal; color: var(--orange); }
+.specs li {
+  display: flex; align-items: center; gap: max(8px, .9cqi); padding: max(8px, .7cqi) max(10px, 1cqi) max(8px, .7cqi) max(6px, .6cqi); border-radius: var(--radius);
+  background: rgb(18 15 14 / .5); border: 1px solid rgb(255 255 255 / .14); backdrop-filter: blur(10px);
+  transition: border-color .25s ease, background-color .25s ease;
+}
+.specs li:hover { border-color: rgb(255 109 41 / .65); background: rgb(48 26 16 / .72); }
+.specs b { display: block; font-size: .85em; margin-bottom: 2px; }
+.hash { color: var(--orange); }
+.beta { display: inline-block; margin-left: 4px; padding: 0 8px; border: 1px solid rgb(255 109 41 / .7); border-radius: 999px; color: #ffb38c; font-size: .78em; vertical-align: .08em; }
+
+.specs img { flex: none; width: max(54px, 7.2cqi); height: max(54px, 7.2cqi); object-fit: contain; filter: drop-shadow(0 8px 12px rgb(0 0 0 / .45)); transition: transform .3s ease; }
+.specs li:hover img { transform: rotate(-6deg) scale(1.06); }
 
 section { padding-top: clamp(64px, 9vw, 112px); }
 #demo h2 { margin-bottom: 28px; text-align: center; }
@@ -117,7 +127,14 @@ section { padding-top: clamp(64px, 9vw, 112px); }
 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .card { position: relative; }
 .num { position: absolute; top: 14px; left: 14px; padding: 5px 14px; border-radius: 999px; background: rgb(255 255 255 / .92); color: var(--ink); font-weight: 600; font-size: 14px; }
-.card img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; object-position: center 30%; border-radius: 28px; }
+.card-art {
+  display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: 28px; border: 1px solid rgb(255 255 255 / .07);
+  background: radial-gradient(72% 66% at 50% 44%, #7a3014 0%, #3a1d13 52%, var(--surface) 100%);
+}
+.card-art img { width: 76%; height: auto; filter: drop-shadow(0 22px 26px rgb(0 0 0 / .5)); }
+.card-art-pair > img { grid-area: 1 / 1; width: 62%; }
+.card-art-pair > img:first-child { transform: translate(-24%, -6%) rotate(-9deg) scale(.88); filter: brightness(.72) drop-shadow(0 18px 20px rgb(0 0 0 / .45)); }
+.card-art-pair > img:last-child { transform: translate(20%, 8%) rotate(5deg); }
 .card figcaption { margin-top: 14px; font-size: 19px; font-weight: 600; }
 
 /* ---------- подвал ---------- */
@@ -130,6 +147,7 @@ section { padding-top: clamp(64px, 9vw, 112px); }
 .footer em { color: #ffb067; }
 .downloads { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 36px; }
 .requirements { margin-top: 22px; font-size: 15px; color: rgb(255 255 255 / .78); max-width: 62ch; }
+.footer-line a { text-underline-offset: 3px; }
 .footer-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; margin-top: 64px; padding-top: 20px; border-top: 1px solid rgb(255 255 255 / .22); font-size: 13px; color: rgb(255 255 255 / .72); }
 
 /* ---------- телефон ---------- */
@@ -140,7 +158,7 @@ section { padding-top: clamp(64px, 9vw, 112px); }
   .pill { --origin: calc(100% - 17px); }
   .pill:has(.arrow) { padding-right: 4px; }
   .arrow { width: 26px; height: 26px; }
-  .nav-actions .pill-glass { display: none; }
+  .nav-actions .hide-mobile { display: none; }
   /* картинка остаётся 16:9, поэтому внутри только название и кнопка */
   .banner { overflow: visible; aspect-ratio: auto; }
   .banner-art { position: relative; aspect-ratio: 16 / 9; }
@@ -151,9 +169,13 @@ section { padding-top: clamp(64px, 9vw, 112px); }
   .banner p { font-size: 18px; }
   .banner-side .pill { --origin: calc(100% - 23px); min-height: 46px; padding: 0 6px 0 20px; font-size: 15px; }
   .banner-side .arrow { width: 34px; height: 34px; }
-  .specs { grid-template-columns: 1fr 1fr; margin-top: 26px; padding-top: 18px; font-size: 14px; }
+  .specs { grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 26px; font-size: 14px; }
+  .specs li { flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 16px 16px; background: var(--surface); }
+  .specs img { width: 100%; height: 108px; }
   .cards { grid-template-columns: 1fr; gap: 28px; }
-  .card img { aspect-ratio: 4 / 3.6; }
+  .card-art { aspect-ratio: 4 / 3.4; }
+  .card-art img { width: 64%; }
+  .card-art-pair > img { width: 52%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
